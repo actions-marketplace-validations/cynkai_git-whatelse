@@ -268,6 +268,10 @@ class CliTests(unittest.TestCase):
                     # When the empty review provides a path explanation command.
                     result = cli(root, "--base", "main", "--head", "topic", *output)
                     self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(
+                        "No companion files matched the review thresholds",
+                        result.stdout,
+                    )
                     command = re.search(
                         r"git whatelse explain --base [0-9a-f]{40} "
                         r"--head [0-9a-f]{40} -- PATH",
@@ -286,6 +290,69 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(report["reviewed_head"], head)
                     self.assertEqual(report["history_tip"], history_tip)
                     self.assertEqual(report["settings"]["min_confidence"], 0.9)
+
+    def test_new_focused_path_has_no_evidence_despite_other_branch_changes(
+        self,
+    ) -> None:
+        with demo_repository() as root:
+            git(root, "switch", "-qc", "topic")
+            (root / "new.py").write_bytes(b"# new file\n")
+            git(root, "add", "new.py")
+            git(root, "commit", "-qm", "Add a file and edit the existing parser")
+            args = ("--base", "main", "--focus", "new.py")
+
+            result = cli(root, *args, "--json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["changed"], ["new.py", "src/parser.py"])
+            self.assertEqual(report["focus_paths"], ["new.py"])
+            self.assertEqual(report["eligible_commits"], 10)
+            self.assertEqual(report["empty_reason"], "unseen_in_history")
+            for output in ((), ("--markdown",)):
+                with self.subTest(output=output):
+                    rendered = cli(root, *args, *output)
+                    self.assertEqual(rendered.returncode, 0, rendered.stderr)
+                    self.assertIn(
+                        "None of the selected paths appeared", rendered.stdout
+                    )
+                    self.assertIn("git whatelse explain", rendered.stdout)
+
+    def test_policy_comparison_reports_different_reasons_for_two_empty_lists(
+        self,
+    ) -> None:
+        with demo_repository() as root:
+            (root / "filtered.json").write_text(
+                '{"include-suggestions":["docs/**"]}', encoding="utf-8"
+            )
+            (root / "relaxed.json").write_text(
+                '{"min-confidence":0.7}', encoding="utf-8"
+            )
+            args = (
+                "--min-confidence",
+                "0.9",
+                "--compare-policy",
+                "filtered.json",
+                "--compare-policy",
+                "relaxed.json",
+            )
+            result = cli(root, *args, "--json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertNotIn("empty_reason", report)
+            self.assertEqual(report["baseline"]["empty_reason"], "below_threshold")
+            filtered, relaxed = report["candidates"]
+            self.assertEqual(filtered["empty_reason"], "filtered")
+            self.assertNotIn("empty_reason", relaxed)
+            self.assertEqual(relaxed["added"], ["tests/test_parser.py"])
+            for output in ((), ("--markdown",)):
+                with self.subTest(output=output):
+                    rendered = cli(root, *args, *output)
+                    self.assertEqual(rendered.returncode, 0, rendered.stderr)
+                    self.assertIn(
+                        "No companion files matched the review thresholds",
+                        rendered.stdout,
+                    )
+                    self.assertIn("Suggestion filters removed every", rendered.stdout)
 
     def test_branch_uses_merge_base_evidence_and_committed_files(self) -> None:
         with demo_repository() as root:
@@ -2387,6 +2454,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(current_path.returncode, 0, current_path.stderr)
         self.assertEqual(json.loads(old_path.stdout)["suggestions"], [suggestion])
         self.assertEqual(json.loads(current_path.stdout)["suggestions"], [])
+        self.assertEqual(json.loads(current_path.stdout)["empty_reason"], "filtered")
 
     def test_staged_move_keeps_history_without_including_moved_companion(self) -> None:
         with demo_repository() as root:
@@ -2790,6 +2858,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         self.assertIsNone(report["history_tip"])
+        self.assertNotIn("empty_reason", report)
         self.assertEqual((report["changed"], report["suggestions"]), (["first"], []))
         for human in (text, markdown):
             self.assertEqual(human.returncode, 0, human.stderr)
@@ -2820,9 +2889,12 @@ class CliTests(unittest.TestCase):
                         self.assertIn("qualified as historical evidence", result.stdout)
                         self.assertNotIn("No companion files matched", result.stdout)
             ordinary = cli(root, "--worktree")
+            no_evidence = cli(root, "--worktree", "--max-files", "1", "--json")
 
         self.assertEqual(ordinary.returncode, 0, ordinary.stderr)
         self.assertIn("No companion files matched", ordinary.stdout)
+        self.assertEqual(no_evidence.returncode, 0, no_evidence.stderr)
+        self.assertNotIn("empty_reason", json.loads(no_evidence.stdout))
 
     def test_errors_and_version_from_outside_a_repository(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -3061,17 +3133,23 @@ class CliTests(unittest.TestCase):
             )
             (root / "tests" / "test_parser.py").write_bytes(b"updated test")
             touched = cli(root, "--worktree", "--json")
+            markdown = cli(root, "--worktree", "--markdown")
         self.assertEqual(staged.returncode, 0, staged.stderr)
         self.assertEqual(json.loads(staged.stdout)["changed"], [])
+        self.assertNotIn("empty_reason", json.loads(staged.stdout))
         self.assertEqual(worktree.returncode, 0, worktree.stderr)
         report = json.loads(worktree.stdout)
         self.assertEqual(report["scope"], "worktree")
+        self.assertNotIn("empty_reason", report)
         self.assertEqual(report["changed"], ["src/parser.py"])
         self.assertEqual(
             [s["path"] for s in report["suggestions"]], ["tests/test_parser.py"]
         )
         self.assertEqual(touched.returncode, 0, touched.stderr)
         self.assertEqual(json.loads(touched.stdout)["suggestions"], [])
+        self.assertEqual(json.loads(touched.stdout)["empty_reason"], "no_cochanges")
+        self.assertEqual(markdown.returncode, 0, markdown.stderr)
+        self.assertIn("No other tracked file outside this change", markdown.stdout)
 
     def test_focused_review_ranks_selected_triggers_and_shields_all_changes(
         self,
@@ -3095,6 +3173,7 @@ class CliTests(unittest.TestCase):
                 root, "explain", "tests/test_parser.py", *options, *scope, "--json"
             )
             empty = cli(root, *options, "--focus", "missing/**")
+            empty_json = cli(root, *options, "--focus", "missing/**", "--json")
             empty_explanation = cli(
                 root,
                 "explain",
@@ -3120,6 +3199,7 @@ class CliTests(unittest.TestCase):
             focused,
             explained,
             empty,
+            empty_json,
             empty_explanation,
             shielded,
             explained_shield,
@@ -3143,12 +3223,14 @@ class CliTests(unittest.TestCase):
         self.assertEqual(reason["suggestion"], item)
         self.assertIn("matched 0 of 2 changed paths", empty.stdout)
         self.assertIn("No changed paths match the focus patterns.", empty.stdout)
+        self.assertNotIn("empty_reason", json.loads(empty_json.stdout))
         self.assertEqual(
             json.loads(empty_explanation.stdout)["status"], "no_matching_changes"
         )
         shielded_report = json.loads(shielded.stdout)
         self.assertIn("tests/test_parser.py", shielded_report["changed"])
         self.assertEqual(shielded_report["suggestions"], [])
+        self.assertEqual(shielded_report["empty_reason"], "no_cochanges")
         self.assertEqual(
             json.loads(explained_shield.stdout)["status"], "already_changed"
         )

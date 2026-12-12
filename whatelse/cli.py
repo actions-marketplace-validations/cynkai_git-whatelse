@@ -129,7 +129,8 @@ def show_review(result: Review) -> None:
                 "No changes in the working tree. To review committed changes, "
                 "use --base REF with your pull request's target branch as REF."
                 if result.scope == "worktree"
-                else "No changes since the merge base."
+                else "No changes since the merge base. Check the base and head. "
+                "Use --worktree to review uncommitted edits."
             )
         )
     elif result.focus_paths == []:
@@ -1073,6 +1074,8 @@ def _run(
         return 2
     if args.json:
         report = asdict(result)
+        if result.empty_reason is None:
+            del report["empty_reason"]
         report.update(
             tool_version=__version__,
             settings=asdict(policy.settings()),

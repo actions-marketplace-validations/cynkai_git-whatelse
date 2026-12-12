@@ -22,7 +22,7 @@ from urllib.parse import urljoin, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from whatelse.action_annotations import MAX_NOTICES, suggestion_notices
-from whatelse.analysis import BROADER_RANKINGS, Suggestion
+from whatelse.analysis import BROADER_RANKINGS, EmptyReason, Suggestion
 from whatelse.cli import main as cli_main
 from whatelse.repository import (
     AmbiguousMergeBaseError,
@@ -43,6 +43,12 @@ from whatelse.review_markdown import (
 MAX_STEP_SUMMARY_BYTES: Final = 1024 * 1024
 MAX_ACTION_OUTPUT_BYTES: Final = 1024 * 1024
 SUMMARY_PREVIEW_LIMIT: Final = 5
+EMPTY_NOTICES: Final[dict[EmptyReason, str]] = {
+    "unseen_in_history": "No selected paths in eligible history.",
+    "no_cochanges": "No eligible companion changed with the selected paths.",
+    "filtered": "Path filters excluded all candidates.",
+    "below_threshold": "No companion met the ranking thresholds.",
+}
 # GitHub rejects issue comment bodies longer than 65,536 characters.
 MAX_COMMENT_LENGTH: Final = 65536
 COMMENT_EVENTS: Final = frozenset({"pull_request", "pull_request_target"})
@@ -207,10 +213,24 @@ def _append_outputs(
         if output is not None:
             output.write(output_bytes)
     if summary_written and os.environ.get("WHATELSE_SUMMARY_NOTICE") == "true":
+        message = f"Review complete. Suggestions: {len(paths)}."
+        if not paths and (reason := _empty_notice(review)):
+            message += f" {reason}"
         print(
-            f"::notice title=Git Whatelse::Review complete. Suggestions: {len(paths)}. "
+            f"::notice title=Git Whatelse::{message} "
             "Open the workflow run Summary for the review."
         )
+
+
+def _empty_notice(review: Review) -> str:
+    """Keep user-provided paths and patterns out of the workflow command."""
+    if not review.changed:
+        return "No changes since the merge base. Check the base and head."
+    if review.focus_paths == []:
+        return "No changed paths match the focus patterns."
+    if not review.eligible_commits:
+        return "No eligible history. Check history and max-files."
+    return EMPTY_NOTICES[review.empty_reason] if review.empty_reason else ""
 
 
 def _line_separator(stream: BinaryIO) -> bytes:
@@ -1105,11 +1125,14 @@ def relay_document(
     key: str, number: int, review: Review, options: ReviewMarkdownOptions
 ) -> bytes:
     """Encode the data a comment renders, for a later run to render again."""
+    saved_review = asdict(review)
+    if review.empty_reason is None:
+        del saved_review["empty_reason"]
     document = {
         "version": RELAY_VERSION,
         "comment": key,
         "pull_request": number,
-        "review": asdict(review),
+        "review": saved_review,
         "markdown": asdict(options),
     }
     return json.dumps(
@@ -1330,7 +1353,15 @@ def _suggestion(value: object) -> Suggestion:
 
 
 def _review(value: object) -> Review:
-    review = _object(value, REVIEW_KEYS, "review")
+    keys: tuple[str, ...] = REVIEW_KEYS
+    empty_reason = None
+    if isinstance(value, dict) and "empty_reason" in value:
+        keys = (*keys, "empty_reason")
+        reason = _text(value["empty_reason"], "empty reason")
+        empty_reason = next((key for key in EMPTY_NOTICES if key == reason), None)
+        if empty_reason is None:
+            raise _invalid("empty reason")
+    review = _object(value, keys, "review")
     scope, suggestions = review["scope"], review["suggestions"]
     previous, focus_paths = review["previous_paths"], review["focus_paths"]
     if not isinstance(scope, str) or scope not in REVIEW_SCOPES:
@@ -1360,6 +1391,7 @@ def _review(value: object) -> Review:
         ),
         reviewed_head=_optional_commit(review["reviewed_head"], "reviewed head"),
         review_base=_optional_commit(review["review_base"], "comparison base"),
+        empty_reason=empty_reason,
     )
 
 

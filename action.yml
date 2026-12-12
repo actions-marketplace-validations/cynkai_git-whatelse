@@ -23,7 +23,7 @@ inputs:
     required: false
     default: 'false'
   summary-notice:
-    description: Emit one success notice with the suggestion count and a pointer to the workflow run Summary
+    description: Emit one notice with the suggestion count, the reason for an empty review, and a pointer to the run Summary
     required: false
     default: 'false'
   pr-comment:

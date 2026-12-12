@@ -307,6 +307,39 @@ class ActionSummaryTests(unittest.TestCase):
                         self.assertEqual(candidates[0]["suggested_paths"], [])
                     self.assertTrue(summary.read_bytes())
 
+    def test_empty_summary_notices_explain_results_without_echoing_input(self) -> None:
+        path = "private%0A\n::warning::example"
+        review = Review("branch", "a" * 40, 7, False, [path], [])
+        cases = (
+            (replace(review, changed=[]), "No changes since the merge base"),
+            (
+                replace(review, focus_patterns=(path,), focus_paths=[]),
+                "No changed paths match the focus patterns",
+            ),
+            (replace(review, eligible_commits=0), "No eligible history"),
+            (replace(review, empty_reason="unseen_in_history"), "No selected paths"),
+            (replace(review, empty_reason="no_cochanges"), "No eligible companion"),
+            (replace(review, empty_reason="filtered"), "Path filters"),
+            (replace(review, empty_reason="below_threshold"), "ranking thresholds"),
+        )
+        with TemporaryDirectory() as temporary:
+            env = {
+                "GITHUB_STEP_SUMMARY": str(Path(temporary) / "summary"),
+                "GITHUB_OUTPUT": str(Path(temporary) / "output"),
+                "WHATELSE_SUMMARY_NOTICE": "true",
+            }
+            for baseline, detail in cases:
+                with self.subTest(detail=detail), patch.dict(os.environ, env):
+                    output = StringIO()
+                    with redirect_stdout(output):
+                        append_review("Review\n", baseline)
+                    (notice,) = output.getvalue().splitlines()
+                    self.assertIn("Suggestions: 0.", notice)
+                    self.assertIn(detail, notice)
+                    self.assertIn("workflow run Summary", notice)
+                    self.assertNotIn("private", notice)
+                    self.assertLess(len(notice), 200)
+
     def test_summary_notice_skips_a_full_summary_budget(self) -> None:
         # Given a summary with either enough room for a fallback or no room.
         with demo_repository() as root, TemporaryDirectory() as temporary:
@@ -2629,12 +2662,13 @@ class ActionSummaryTests(unittest.TestCase):
             self.assertEqual(direct.returncode, 0, direct.stderr)
             self.assertEqual(content, direct.stdout)
 
-            for variable, value in (
-                ("WHATELSE_MIN_SUPPORT", "5"),
-                ("WHATELSE_MIN_CONFIDENCE", "0.9"),
-                ("WHATELSE_MIN_LIFT", "3"),
-                ("WHATELSE_HISTORY", "1"),
-                ("WHATELSE_MAX_FILES", "1"),
+            threshold = "No companion files matched the review thresholds"
+            for variable, value, reason in (
+                ("WHATELSE_MIN_SUPPORT", "5", threshold),
+                ("WHATELSE_MIN_CONFIDENCE", "0.9", threshold),
+                ("WHATELSE_MIN_LIFT", "3", threshold),
+                ("WHATELSE_HISTORY", "1", "None of the selected paths appeared"),
+                ("WHATELSE_MAX_FILES", "1", "No other tracked file outside this change"),
             ):
                 with self.subTest(variable=variable):
                     summary.write_text("")
@@ -2647,9 +2681,7 @@ class ActionSummaryTests(unittest.TestCase):
                         text=True,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn(
-                        "No companion files", summary.read_text(encoding="utf-8")
-                    )
+                    self.assertIn(reason, summary.read_text(encoding="utf-8"))
 
             summary.write_text("")
             result = subprocess.run(

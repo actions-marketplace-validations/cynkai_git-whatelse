@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .analysis import Commit, Settings, Suggestion, rank
+from .analysis import Commit, EmptyReason, Settings, Suggestion, rank_review
 from .git_changes import PathChange
 from .lineage import project_history
 from .path_patterns import PathPatterns
@@ -24,6 +24,7 @@ class Review:
     focus_paths: list[str] | None = None
     reviewed_head: str | None = None
     review_base: str | None = None
+    empty_reason: EmptyReason | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,7 +61,7 @@ class ReviewSnapshot:
     ) -> Review:
         """Rank one policy against this snapshot without collecting Git state again."""
         focused = self.focused_paths(focus_patterns)
-        suggestions = rank(
+        suggestions, empty_reason = rank_review(
             self.history,
             self.changed,
             self.candidates,
@@ -80,6 +81,7 @@ class ReviewSnapshot:
             focus_paths=None if focused is None else sorted(focused),
             reviewed_head=self.reviewed_head,
             review_base=self.review_base,
+            empty_reason=empty_reason,
         )
 
 

@@ -70,6 +70,8 @@ class Suggestion:
     broader: bool = False
 
 
+EmptyReason = Literal["unseen_in_history", "no_cochanges", "filtered", "below_threshold"]
+
 ExplanationStatus = Literal[
     "no_changes",
     "already_changed",
@@ -555,6 +557,24 @@ class _History:
             self.settings.top
         )
 
+    def empty_reason(
+        self, changed: set[str], candidates: set[str] | None, triggers: set[str]
+    ) -> EmptyReason:
+        """Inspect even the pairs pruned by the support floor during ranking."""
+        observed = triggers & self.by_path.keys()
+        if not observed:
+            return "unseen_in_history"
+        reason: EmptyReason = "no_cochanges"
+        for trigger in observed:
+            for commit in self.by_path[trigger]:
+                for path in commit.paths - changed:
+                    if candidates is not None and path not in candidates:
+                        continue
+                    if self.includes(path) and not self.excludes(path):
+                        return "below_threshold"
+                    reason = "filtered"
+        return reason
+
     def diagnose_hidden(
         self,
         hidden: str,
@@ -751,14 +771,28 @@ def rank(
     Inclusions and exclusions limit output without affecting scoring history.
     Triggers select which changed paths score pairs. All changed paths stay out of the suggestions.
     """
-    if not changed or (candidates is not None and not candidates):
-        return []
+    return rank_review(history, changed, candidates, settings, triggers=triggers)[0]
+
+
+def rank_review(
+    history: Sequence[Commit],
+    changed: set[str],
+    candidates: set[str] | None,
+    settings: Settings,
+    *,
+    triggers: set[str] | None = None,
+) -> tuple[list[Suggestion], EmptyReason | None]:
+    """Use the same eligible history for ranking and explaining an empty result."""
     selected = changed if triggers is None else changed & triggers
     if not selected:
-        return []
-    return _index_history(history, settings).suggestions(
-        changed, candidates, triggers=selected
-    )
+        return [], None
+    index = _index_history(history, settings)
+    if not index.total:
+        return [], None
+    suggestions = index.suggestions(changed, candidates, triggers=selected)
+    if suggestions:
+        return suggestions, None
+    return [], index.empty_reason(changed, candidates, selected)
 
 
 def explain(
