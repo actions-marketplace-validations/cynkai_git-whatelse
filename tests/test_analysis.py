@@ -17,6 +17,7 @@ from whatelse.analysis import (
     Settings,
     explain,
     rank,
+    rank_review,
     replay,
 )
 
@@ -42,6 +43,38 @@ def history_of(*rows: str) -> list[Commit]:
 
 
 class RankingTests(unittest.TestCase):
+    def test_empty_reason_uses_eligible_history_and_selected_paths(self) -> None:
+        history = history_of("source test", "other companion", "source deleted")
+        history[0] = replace(history[0], total_edits=50)
+        changed = {"source", "other", "new"}
+        tracked = changed | {"test", "companion"}
+        settings = Settings(max_files=2, exclude_suggestions=("companion",))
+        for selected, expected in (
+            (set(), None),
+            ({"new", "companion"}, "unseen_in_history"),
+            ({"new", "source"}, "no_cochanges"),
+            (changed, "filtered"),
+        ):
+            with self.subTest(selected=selected):
+                self.assertEqual(
+                    rank_review(history, changed, tracked, settings, triggers=selected),
+                    ([], expected),
+                )
+
+    def test_low_support_pair_survives_other_filtered_or_changed_candidates(
+        self,
+    ) -> None:
+        history = history_of("source changed", "other ignore", "source keep")
+        settings = Settings(exclude_suggestions=("ignore",))
+        result = rank_review(
+            history,
+            {"source", "other", "changed"},
+            None,
+            settings,
+            triggers={"source", "other"},
+        )
+        self.assertEqual(result, ([], "below_threshold"))
+
     def test_inclusions_backfill_top_without_changing_triggers_or_evidence(
         self,
     ) -> None:

@@ -128,6 +128,26 @@ def empty_suggestions_line(review: Review) -> str:
             "No commits in the review window qualified as historical evidence. "
             "Check the history window and maximum files per commit."
         )
+    if review.empty_reason == "unseen_in_history":
+        return (
+            "None of the selected paths appeared in the eligible history. "
+            "For older files, check the history window and any earlier names."
+        )
+    if review.empty_reason == "no_cochanges":
+        return (
+            "No other tracked file outside this change appeared alongside the "
+            "selected paths in the eligible history."
+        )
+    if review.empty_reason == "filtered":
+        return (
+            "Suggestion filters removed every tracked companion outside this change. "
+            "Check the inclusion and exclusion patterns."
+        )
+    if review.empty_reason == "below_threshold":
+        return (
+            "No companion files matched the review thresholds. "
+            "At least one file changed alongside a selected path and passed the path filters."
+        )
     return "No companion files matched the review settings."
 
 
@@ -243,7 +263,7 @@ def render_review_markdown(
                 "No changes in the working tree. To review committed changes, "
                 f"use {code('--base REF')} with your pull request's target branch as REF."
             ),
-            "branch": "No changes since the merge base.",
+            "branch": "No changes since the merge base. Check the base and head.",
         }
         lines.append(messages.get(review.scope, "No changed paths."))
     elif review.focus_patterns and not review.focus_paths:

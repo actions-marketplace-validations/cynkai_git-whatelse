@@ -32,6 +32,8 @@ def render_review_comparison_json(
     }
     if review.previous_paths is not None:
         baseline["previous_paths"] = review.previous_paths
+    if review.empty_reason is not None:
+        baseline["empty_reason"] = review.empty_reason
     candidates = []
     for item in comparison.candidates:
         candidate = {
@@ -46,6 +48,8 @@ def render_review_comparison_json(
         }
         if item.review.previous_paths is not None:
             candidate["previous_paths"] = item.review.previous_paths
+        if item.review.empty_reason is not None:
+            candidate["empty_reason"] = item.review.empty_reason
         if item.trigger_changes:
             candidate["trigger_changes"] = [
                 asdict(change) for change in item.trigger_changes
@@ -167,6 +171,13 @@ def _previous_lines(review: Review, quote: Callable[[str], str]) -> list[str]:
     ]
 
 
+def _results_differ(review: Review, baseline: Review) -> bool:
+    return (
+        review.suggestions != baseline.suggestions
+        or review.empty_reason != baseline.empty_reason
+    )
+
+
 def _text_suggestions(review: Review) -> list[str]:
     return [
         f"{position}. {item.path!a} with {item.trigger!a} in "
@@ -198,7 +209,7 @@ def render_review_comparison_text(
                 *_delta_lines(candidate, ascii),
             ]
         )
-        if candidate.review.suggestions != comparison.baseline.suggestions:
+        if _results_differ(candidate.review, comparison.baseline):
             lines.extend(_text_suggestions(candidate.review))
         if candidate.review.previous_paths != comparison.baseline.previous_paths:
             lines.extend(_previous_lines(candidate.review, ascii))
@@ -241,7 +252,7 @@ def render_review_comparison_markdown(
                 "",
             ]
         )
-        if candidate.review.suggestions != comparison.baseline.suggestions:
+        if _results_differ(candidate.review, comparison.baseline):
             if candidate.review.suggestions:
                 lines.extend(
                     suggestion_lines(candidate.review.suggestions, url, numbered=True)
