@@ -2662,12 +2662,13 @@ class ActionSummaryTests(unittest.TestCase):
             self.assertEqual(direct.returncode, 0, direct.stderr)
             self.assertEqual(content, direct.stdout)
 
-            for variable, value in (
-                ("WHATELSE_MIN_SUPPORT", "5"),
-                ("WHATELSE_MIN_CONFIDENCE", "0.9"),
-                ("WHATELSE_MIN_LIFT", "3"),
-                ("WHATELSE_HISTORY", "1"),
-                ("WHATELSE_MAX_FILES", "1"),
+            threshold = "No companion files matched the review thresholds"
+            for variable, value, reason in (
+                ("WHATELSE_MIN_SUPPORT", "5", threshold),
+                ("WHATELSE_MIN_CONFIDENCE", "0.9", threshold),
+                ("WHATELSE_MIN_LIFT", "3", threshold),
+                ("WHATELSE_HISTORY", "1", "None of the selected paths appeared"),
+                ("WHATELSE_MAX_FILES", "1", "No other tracked file outside this change"),
             ):
                 with self.subTest(variable=variable):
                     summary.write_text("")
@@ -2680,9 +2681,7 @@ class ActionSummaryTests(unittest.TestCase):
                         text=True,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn(
-                        "No companion files", summary.read_text(encoding="utf-8")
-                    )
+                    self.assertIn(reason, summary.read_text(encoding="utf-8"))
 
             summary.write_text("")
             result = subprocess.run(
