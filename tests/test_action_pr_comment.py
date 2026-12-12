@@ -1596,9 +1596,22 @@ class RelayFormatTests(unittest.TestCase):
     def test_reads_back_every_field_that_the_comment_renders(self) -> None:
         data = relay_document(KEY, NUMBER, self.review, self.options)
         self.assertTrue(data.isascii())
+        self.assertNotIn("empty_reason", json.loads(data)["review"])
         self.assertEqual(
             parse_relay(data), RelayedReview(KEY, NUMBER, self.review, self.options)
         )
+
+    def test_reads_empty_reviews_with_and_without_a_saved_reason(self) -> None:
+        reasons = ("unseen_in_history", "no_cochanges", "filtered", "below_threshold")
+        for reason in reasons:
+            with self.subTest(reason=reason):
+                review = replace(self.review, suggestions=[], empty_reason=reason)
+                data = relay_document(KEY, NUMBER, review, self.options)
+                self.assertEqual(parse_relay(data).review, review)
+
+        legacy = self.changed(lambda d: d["review"].update(suggestions=[]))
+        restored = parse_relay(legacy)
+        self.assertEqual(restored.review, replace(self.review, suggestions=[]))
 
     def test_rejects_anything_the_review_workflow_does_not_save(self) -> None:
         def suggestion(**values: Any) -> Any:
@@ -1627,6 +1640,9 @@ class RelayFormatTests(unittest.TestCase):
             "pull request boolean": self.changed(lambda d: d.update(pull_request=True)),
             "pull request text": self.changed(lambda d: d.update(pull_request="7")),
             "unknown scope": self.changed(review(scope="everything")),
+            "unknown reason": self.changed(review(empty_reason="new_reason")),
+            "null reason": self.changed(review(empty_reason=None)),
+            "reason list": self.changed(review(empty_reason=["filtered"])),
             "negative count": self.changed(review(eligible_commits=-1)),
             "fractional count": self.changed(review(eligible_commits=1.5)),
             "changed path number": self.changed(review(changed=[1])),
