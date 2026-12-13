@@ -69,13 +69,18 @@ class ActionWorkflowTests(unittest.TestCase):
     def test_preview_formats_are_mutually_exclusive_without_writes(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-
-            result = git(root, "whatelse", "init-action", "--print", "--print-step")
-
-            self.assertEqual(result.returncode, 2)
-            self.assertEqual(result.stdout, "")
-            self.assertIn("--print-step", result.stderr)
-            self.assertEqual(list(root.iterdir()), [])
+            for first, second in (
+                ("--print", "--print-step"),
+                ("--check", "--print"),
+                ("--check", "--print-step"),
+            ):
+                with self.subTest(first=first, second=second):
+                    result = git(root, "whatelse", "init-action", first, second)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(first, result.stderr)
+                    self.assertIn(second, result.stderr)
+                    self.assertEqual(list(root.iterdir()), [])
 
     def test_annotations_preview_adds_only_the_opt_in_input(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -119,7 +124,11 @@ class ActionWorkflowTests(unittest.TestCase):
             before_head = git(root, "rev-parse", "HEAD").stdout
             before_index = (root / ".git/index").read_bytes()
             result = git(
-                root, "whatelse", "init-action", "--action-sha", ACTION_SHA,
+                root,
+                "whatelse",
+                "init-action",
+                "--action-sha",
+                ACTION_SHA,
                 "--suggestion-annotations",
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -133,7 +142,8 @@ class ActionWorkflowTests(unittest.TestCase):
                 original.replace(
                     action_line,
                     "        uses: cynkai/git-whatelse@" + ACTION_SHA.lower(),
-                ) + "          suggestion-annotations: 'true'\n",
+                )
+                + "          suggestion-annotations: 'true'\n",
             )
             self.assertEqual(git(root, "rev-parse", "HEAD").stdout, before_head)
             self.assertEqual((root / ".git/index").read_bytes(), before_index)
@@ -228,13 +238,92 @@ class ActionWorkflowTests(unittest.TestCase):
         with demo_repository() as root:
             self.assertEqual(git(root, "whatelse", "init-action").returncode, 0)
             destination = root / WORKFLOW_PATH
+            unchanged = git(root, "whatelse", "init-action")
+            self.assertEqual(unchanged.returncode, 2)
+            self.assertEqual(destination.read_bytes(), workflow_text().encode())
             destination.write_bytes(b"# Customized workflow\n")
 
             result = git(root, "whatelse", "init-action", "--action-sha", ACTION_SHA)
 
             self.assertEqual(result.returncode, 2)
             self.assertIn(destination.name, result.stderr)
+            for option in ("--check", "--print", "--print-step"):
+                self.assertIn(option, result.stderr)
+            self.assertNotIn("remove", result.stderr)
             self.assertEqual(destination.read_bytes(), b"# Customized workflow\n")
+
+    def test_check_missing_workflow_creates_no_files_or_directories(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.assertEqual(git(root, "init", "--template=").returncode, 0)
+            for parent in (root, root / ".github", (root / WORKFLOW_PATH).parent):
+                with self.subTest(parent=parent):
+                    parent.mkdir(exist_ok=True)
+                    before = list(parent.iterdir())
+                    result = git(root, "whatelse", "init-action", "--check")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("missing", result.stderr)
+                    self.assertIn("without --check", result.stderr)
+                    self.assertEqual(list(parent.iterdir()), before)
+                    self.assertFalse((root / ".git/index").exists())
+
+    def test_check_uses_selected_template_from_subdirectory_without_writes(
+        self,
+    ) -> None:
+        with demo_repository() as root:
+            before_index = (root / ".git/index").read_bytes()
+            (root / ".whatelse.json").write_bytes(b"invalid policy")
+            destination = root / WORKFLOW_PATH
+            flags = ("--action-sha", ACTION_SHA, "--suggestion-annotations")
+            install = git(root, "whatelse", "init-action", *flags)
+            self.assertEqual(install.returncode, 0, install.stderr)
+            original = destination.read_bytes()
+            for data in (original, original.replace(b"\n", b"\r\n")):
+                destination.write_bytes(data)
+                before = destination.stat().st_mtime_ns
+                result = git(root / "src", "whatelse", "init-action", "--check", *flags)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("matches", result.stdout)
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(destination.read_bytes(), data)
+                self.assertEqual(destination.stat().st_mtime_ns, before)
+            for options in (flags[:2], flags[2:]):
+                result = git(root, "whatelse", "init-action", "--check", *options)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("differs", result.stderr)
+            self.assertEqual((root / ".git/index").read_bytes(), before_index)
+            self.assertFalse((root / "src/.github").exists())
+
+    def test_check_distinguishes_local_edits_without_printing_them(self) -> None:
+        with demo_repository() as root:
+            destination = install_workflow(root)
+            original = destination.read_bytes()
+            result = git(root, "whatelse", "init-action", "--check")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for data in (
+                original[:-1],
+                original.replace(b"\n", b"\r"),
+                b"private\xff\n",
+                original.replace(b"\n", b"\r\n") + b"# private\n" * 10000,
+            ):
+                with self.subTest(size=len(data)):
+                    destination.write_bytes(data)
+                    result = git(root, "whatelse", "init-action", "--check")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("--print", result.stderr)
+                    self.assertNotIn("private", result.stderr)
+                    self.assertEqual(destination.read_bytes(), data)
+
+    def test_check_rejects_a_directory_instead_of_a_workflow(self) -> None:
+        with demo_repository() as root:
+            destination = root / WORKFLOW_PATH
+            destination.mkdir(parents=True)
+            result = git(root, "whatelse", "init-action", "--check")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("regular file", result.stderr)
+            self.assertEqual(list(destination.iterdir()), [])
 
     def test_help_works_without_a_repository_or_writing_files(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -250,11 +339,11 @@ class ActionWorkflowTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
 
-            result = git(root, "whatelse", "init-action")
-
-            self.assertEqual(result.returncode, 2)
-            self.assertTrue(result.stderr)
-            self.assertEqual(list(root.iterdir()), [])
+            for flags in ((), ("--check",)):
+                result = git(root, "whatelse", "init-action", *flags)
+                self.assertEqual(result.returncode, 2)
+                self.assertTrue(result.stderr)
+                self.assertEqual(list(root.iterdir()), [])
 
     def test_bare_repository_fails_without_creating_workflow(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -285,8 +374,10 @@ class ActionWorkflowTests(unittest.TestCase):
                 destination.symlink_to(target)
 
                 result = git(root, "whatelse", "init-action")
+                check = git(root, "whatelse", "init-action", "--check")
 
                 self.assertEqual(result.returncode, 2)
+                self.assertEqual(check.returncode, 2)
                 self.assertTrue(destination.is_symlink())
                 self.assertEqual(target.exists(), target_exists)
                 if target_exists:
@@ -311,8 +402,10 @@ class ActionWorkflowTests(unittest.TestCase):
                     destination.symlink_to(outside, target_is_directory=True)
 
                     result = git(root, "whatelse", "init-action")
+                    check = git(root, "whatelse", "init-action", "--check")
 
                     self.assertEqual(result.returncode, 2)
+                    self.assertEqual(check.returncode, 2)
                     self.assertIn(destination.name, result.stderr)
                     self.assertTrue(destination.is_symlink())
                     self.assertEqual(outside.exists(), target_exists)
@@ -325,8 +418,10 @@ class ActionWorkflowTests(unittest.TestCase):
             blocker.write_bytes(b"existing file")
 
             result = git(root, "whatelse", "init-action")
+            check = git(root, "whatelse", "init-action", "--check")
 
             self.assertEqual(result.returncode, 2)
+            self.assertEqual(check.returncode, 2)
             self.assertIn(blocker.name, result.stderr)
             self.assertEqual(blocker.read_bytes(), b"existing file")
 
