@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import stat
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -83,7 +85,9 @@ def workflow_text(
     *, action_sha: ActionSHA | None = None, suggestion_annotations: bool = False
 ) -> str:
     """Return the same release-pinned starter distributed in examples."""
-    rendered = _WORKFLOW_TEMPLATE.replace("@ACTION_REF@", action_sha or f"v{__version__}")
+    rendered = _WORKFLOW_TEMPLATE.replace(
+        "@ACTION_REF@", action_sha or f"v{__version__}"
+    )
     if suggestion_annotations:
         rendered += "          suggestion-annotations: 'true'\n"
     return rendered
@@ -99,13 +103,8 @@ def step_text(
     return rendered
 
 
-def install_workflow(
-    root: Path,
-    *,
-    action_sha: ActionSHA | None = None,
-    suggestion_annotations: bool = False,
-) -> Path:
-    """Create the starter exclusively without following destination symlinks."""
+def _workflow_path(root: Path, *, create_parents: bool) -> Path:
+    """Reject redirected workflow directories for both checking and installing."""
     directory = root.resolve()
     for component in WORKFLOW_PATH.parent.parts:
         directory /= component
@@ -114,14 +113,64 @@ def install_workflow(
                 directory,
                 "refusing a redirected directory; use a real directory inside the repository",
             )
-        directory.mkdir(exist_ok=True)
-    destination = directory / WORKFLOW_PATH.name
+        if create_parents:
+            directory.mkdir(exist_ok=True)
+        elif not stat.S_ISDIR(directory.lstat().st_mode):
+            raise WorkflowSetupError(directory, "expected a directory")
+    return directory / WORKFLOW_PATH.name
+
+
+def _check_workflow(root: Path, expected: bytes) -> int:
+    """Compare the starter without printing any part of the installed workflow."""
+    name = WORKFLOW_PATH.as_posix()
+    try:
+        destination = _workflow_path(root, create_parents=False)
+        before = destination.lstat()
+    except FileNotFoundError:
+        print(
+            f"{name} is missing. Run git whatelse init-action without --check to create it.",
+            file=sys.stderr,
+        )
+        return 1
+    if not stat.S_ISREG(before.st_mode):
+        raise WorkflowSetupError(
+            destination, "expected a regular file without a symlink"
+        )
+    # Bound the read even if the file grows. A CRLF checkout adds one byte per line.
+    maximum = len(expected) + expected.count(b"\n")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(destination, flags), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(before, opened):
+            raise WorkflowSetupError(destination, "file changed while opening it")
+        actual = stream.read(maximum + 1)
+    if actual.replace(b"\r\n", b"\n") != expected:
+        print(
+            f"{name} differs from the generated workflow. "
+            "Use --print with the same options to compare before editing it.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"{name} matches the generated workflow.")
+    return 0
+
+
+def install_workflow(
+    root: Path,
+    *,
+    action_sha: ActionSHA | None = None,
+    suggestion_annotations: bool = False,
+) -> Path:
+    """Create the starter exclusively without following destination symlinks."""
+    destination = _workflow_path(root, create_parents=True)
     try:
         output = destination.open("xb")
     except FileExistsError as error:
         raise WorkflowSetupError(
             destination,
-            "already exists; review it and rename or remove it before retrying",
+            "already exists. Use --check to verify it, --print to compare the "
+            "generated workflow, or --print-step to add a step to existing CI.",
         ) from error
     try:
         with output:
@@ -160,6 +209,12 @@ def run(argv: Sequence[str]) -> int:
     )
     preview = parser.add_mutually_exclusive_group()
     preview.add_argument(
+        "--check",
+        action="store_true",
+        help="check the installed workflow without writing files. Exit 0 for a "
+        "match, 1 if missing or different, or 2 on error",
+    )
+    preview.add_argument(
         "--print",
         action="store_true",
         dest="print_only",
@@ -182,6 +237,12 @@ def run(argv: Sequence[str]) -> int:
         return 0
     try:
         repo = Repository.discover()
+        if args.check:
+            expected = workflow_text(
+                action_sha=args.action_sha,
+                suggestion_annotations=args.suggestion_annotations,
+            )
+            return _check_workflow(repo.root, expected.encode("utf-8"))
         destination = install_workflow(
             repo.root,
             action_sha=args.action_sha,

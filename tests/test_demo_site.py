@@ -145,6 +145,54 @@ class DemoSiteTests(unittest.TestCase):
             )
             self.assertEqual(existing.read_bytes(), b"# project CI\n")
 
+    def test_file_notices_use_the_cli_templates_for_both_setup_paths(self) -> None:
+        with TemporaryDirectory() as temporary:
+            output = Path(temporary) / "site"
+            build_site(output)
+            html = (output / "index.html").read_text(encoding="utf-8")
+            self.assertIn('id="annotation-options" hidden', html)
+            self.assertIn('id="show-annotations" type="checkbox"', html)
+            self.assertIn(
+                'href="./companion-files-annotated.yml" download="companion-files.yml"',
+                html,
+            )
+            for name, flag in (("workflow", "--print"), ("step", "--print-step")):
+                with self.subTest(name=name):
+                    template = re.search(
+                        rf'<template id="annotated-{name}">(.*?)</template>',
+                        html,
+                        re.DOTALL,
+                    )
+                    self.assertIsNotNone(template)
+                    expected = subprocess.check_output(
+                        [
+                            sys.executable,
+                            "-I",
+                            str(ROOT / "git-whatelse"),
+                            "init-action",
+                            "--suggestion-annotations",
+                            flag,
+                        ],
+                        cwd=temporary,
+                        env=demo_environment(),
+                        text=True,
+                    )
+                    self.assertEqual(unescape(template.group(1)), expected)
+                    self.assertEqual(
+                        expected.count("suggestion-annotations: 'true'"), 1
+                    )
+                    if name == "workflow":
+                        self.assertEqual(
+                            (output / "companion-files-annotated.yml").read_bytes(),
+                            expected.encode("utf-8"),
+                        )
+            self.assertNotIn(
+                "suggestion-annotations", textarea_value(html, "existing-ci-step")
+            )
+            self.assertNotIn(
+                "suggestion-annotations", textarea_value(html, "quick-start-workflow")
+            )
+
     def test_workflow_text_is_html_safe_and_preserved_verbatim(self) -> None:
         source = (
             "name: '<workflow> & review'\n"

@@ -90,11 +90,14 @@ function enableCopy(buttonId, fieldId, statusId, messages) {
   const button = document.getElementById(buttonId);
   const field = document.getElementById(fieldId);
   const status = document.getElementById(statusId);
+  let revision = 0;
   button.addEventListener("click", async () => {
+    const request = ++revision;
     try {
       await navigator.clipboard.writeText(field.value);
-      status.textContent = messages.copied;
+      if (request === revision) status.textContent = messages.copied;
     } catch {
+      if (request !== revision) return;
       const details = field.closest("details");
       if (details) details.open = true;
       field.focus();
@@ -103,6 +106,10 @@ function enableCopy(buttonId, fieldId, statusId, messages) {
     }
   });
   button.hidden = false;
+  return () => {
+    revision++;
+    status.textContent = "";
+  };
 }
 
 enableCopy("copy-command", "quick-start-command", "copy-status", {
@@ -113,17 +120,44 @@ enableCopy("copy-branch-command", "branch-review-command", "branch-copy-status",
   copied: "PR review command copied.",
   selected: "PR review command selected. Copy it and paste it into your terminal.",
 });
-enableCopy("copy-workflow", "quick-start-workflow", "workflow-copy-status", {
+const resetWorkflow = enableCopy("copy-workflow", "quick-start-workflow", "workflow-copy-status", {
   copied: "Workflow copied. Save it as .github/workflows/companion-files.yml.",
   selected: "Workflow selected. Copy it and save it as .github/workflows/companion-files.yml.",
 });
-enableCopy("copy-install-command", "install-workflow-command", "install-copy-status", {
+const resetInstall = enableCopy("copy-install-command", "install-workflow-command", "install-copy-status", {
   copied: "Install command copied.",
   selected: "Install command selected. Copy it and run it in your repository.",
 });
-enableCopy("copy-ci-step", "existing-ci-step", "ci-step-copy-status", {
+const resetStep = enableCopy("copy-ci-step", "existing-ci-step", "ci-step-copy-status", {
   copied: "CI step copied. Paste it after checkout in your workflow.",
   selected: "CI step selected. Copy it and paste it after checkout in your workflow.",
 });
 
+function enableAnnotations() {
+  const option = document.getElementById("show-annotations");
+  const workflow = document.getElementById("quick-start-workflow");
+  const step = document.getElementById("existing-ci-step");
+  const install = document.getElementById("install-workflow-command");
+  const download = document.querySelector("#use-in-a-pull-request a[download]");
+  const annotatedWorkflow = document.getElementById("annotated-workflow").content.textContent;
+  const annotatedStep = document.getElementById("annotated-step").content.textContent;
+
+  function updateSetup() {
+    const enabled = option.checked;
+    workflow.value = enabled ? annotatedWorkflow : workflow.defaultValue;
+    step.value = enabled ? annotatedStep : step.defaultValue;
+    install.value = install.defaultValue + (enabled ? " --suggestion-annotations" : "");
+    download.setAttribute("href", enabled ? "./companion-files-annotated.yml" : "./companion-files.yml");
+    download.download = enabled ? "companion-files.yml" : "";
+    resetWorkflow();
+    resetInstall();
+    resetStep();
+  }
+
+  option.addEventListener("change", updateSetup);
+  updateSetup();
+  document.getElementById("annotation-options").hidden = false;
+}
+
+enableAnnotations();
 start();
