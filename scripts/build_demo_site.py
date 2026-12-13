@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from whatelse import __version__
-from whatelse.action_workflow import step_text
+from whatelse.action_workflow import step_text, workflow_text
 from whatelse.demo import demo_environment, demo_repository
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +21,8 @@ TEST_PATH = "tests/test_parser.py"
 VERSION_PLACEHOLDER = "__GIT_WHATELSE_VERSION__"
 WORKFLOW_PLACEHOLDER = "__GIT_WHATELSE_WORKFLOW__"
 STEP_PLACEHOLDER = "__GIT_WHATELSE_STEP__"
+ANNOTATED_WORKFLOW = "__GIT_WHATELSE_ANNOTATED_WORKFLOW__"
+ANNOTATED_STEP = "__GIT_WHATELSE_ANNOTATED_STEP__"
 
 
 class DemoPair(TypedDict):
@@ -104,15 +106,19 @@ def build_site(output: Path) -> None:
     }
     shutil.copytree(ROOT / "demo-site", output, dirs_exist_ok=True)
     workflow = (ROOT / "examples" / "companion-files.yml").read_text(encoding="utf-8")
+    annotated = workflow_text(suggestion_annotations=True)
     index = output / "index.html"
     index.write_text(
         index.read_text(encoding="utf-8")
         .replace(VERSION_PLACEHOLDER, __version__)
+        .replace(ANNOTATED_STEP, escape(step_text(suggestion_annotations=True)))
+        .replace(ANNOTATED_WORKFLOW, escape(annotated))
         .replace(STEP_PLACEHOLDER, escape(step_text()))
         .replace(WORKFLOW_PLACEHOLDER, escape(workflow)),
         encoding="utf-8",
     )
     (output / "companion-files.yml").write_bytes(workflow.encode("utf-8"))
+    (output / "companion-files-annotated.yml").write_bytes(annotated.encode("utf-8"))
     shutil.copyfile(ROOT / "docs" / "parser-history.png", output / "parser-history.png")
     (output / "data.json").write_text(
         json.dumps(payload, indent=2) + "\n", encoding="utf-8"

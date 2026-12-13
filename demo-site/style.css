@@ -184,7 +184,7 @@ fieldset:disabled { opacity: 0.75; }
   cursor: pointer;
 }
 
-fieldset:not(:disabled) .choice:hover { background: var(--hover); }
+fieldset:not(:disabled) .choice:hover, .quick-start .choice:hover { background: var(--hover); }
 .choice:has(input:checked) { background: var(--selected); }
 .choice input { flex: none; inline-size: 1rem; block-size: 1rem; margin: 0; accent-color: var(--green); }
 fieldset:disabled .choice { cursor: default; }
@@ -293,6 +293,11 @@ summary:hover { color: var(--green); }
 
 .quick-start p { color: var(--muted); }
 .quick-start label { font-size: var(--small); font-weight: 700; }
+.quick-start .choice { background: var(--inset); }
+#annotation-hint {
+  margin-block-start: calc(var(--u) * 2);
+  font-size: var(--small);
+}
 .guide-content { display: grid; gap: calc(var(--u) * 3); }
 
 .quick-start textarea {

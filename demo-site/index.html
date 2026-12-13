@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Git Whatelse — Find companion files in Git diffs</title>
+  <title>Git Whatelse — Find missed tests and docs in pull requests</title>
   <meta name="description" content="Find tests, docs, and changelogs to check alongside a Git diff. Try the interactive demo and review your own changes with the offline CLI or GitHub Action.">
   <meta property="og:title" content="Git Whatelse — What else should change with this diff?">
   <meta property="og:description" content="Find companion tests, docs, and changelogs with evidence from Git history. Compare three review scenarios in the browser.">
@@ -113,16 +113,26 @@
     <section class="quick-start" id="use-in-a-pull-request" aria-labelledby="pr-start-title">
       <h2 id="pr-start-title" class="panel-title">Check companion files in pull requests</h2>
       <p id="workflow-hint">For a new workflow, save the YAML as <code>.github/workflows/companion-files.yml</code> on a branch in your repository. Commit it, then open or update its pull request.</p>
+      <div id="annotation-options" hidden>
+        <label class="choice">
+          <input id="show-annotations" type="checkbox" autocomplete="off" aria-describedby="annotation-hint">
+          <span>Show suggestions in Files changed</span>
+        </label>
+        <p id="annotation-hint">Add notices beside changed lines with read-only access. This updates the workflow, install command and existing CI step.</p>
+      </div>
+      <template id="annotated-workflow">__GIT_WHATELSE_ANNOTATED_WORKFLOW__</template>
+      <template id="annotated-step">__GIT_WHATELSE_ANNOTATED_STEP__</template>
       <div class="quick-start-actions">
         <button id="copy-workflow" type="button" hidden>Copy workflow</button>
         <a href="./companion-files.yml" download>Download workflow</a>
+        <noscript><a href="./companion-files-annotated.yml" download="companion-files.yml">Download with file notices</a></noscript>
       </div>
       <p class="copy-status" id="workflow-copy-status" role="status"></p>
       <details id="workflow-source">
         <summary>View or manually copy the workflow</summary>
         <label for="quick-start-workflow">Complete workflow YAML</label>
         <textarea id="quick-start-workflow" rows="14" readonly spellcheck="false" aria-describedby="workflow-hint">__GIT_WHATELSE_WORKFLOW__</textarea>
-        <a href="https://github.com/cynkai/git-whatelse/blob/v__GIT_WHATELSE_VERSION__/examples/companion-files.yml">View the workflow on GitHub<span aria-hidden="true"> ↗</span></a>
+        <a href="https://github.com/cynkai/git-whatelse/blob/v__GIT_WHATELSE_VERSION__/examples/companion-files.yml">View the default workflow on GitHub<span aria-hidden="true"> ↗</span></a>
       </details>
       <details id="terminal-setup">
         <summary>Create the workflow from your terminal</summary>
