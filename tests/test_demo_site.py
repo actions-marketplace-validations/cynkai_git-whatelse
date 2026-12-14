@@ -86,6 +86,10 @@ class DemoSiteTests(unittest.TestCase):
         self.assertIn('id="editor-controls" class="guide-content" hidden', html)
         self.assertIn('id="github-branch" type="text" value="main"', html)
         self.assertIn('id="github-repo" type="text"', html)
+        self.assertIn('id="pr-lookup" hidden', html)
+        self.assertIn('id="lookup-pr"', html)
+        self.assertIn('id="pr-status" role="status"', html)
+        self.assertIn('id="pr-checks"', html)
         self.assertIn('id="editor-error" role="status"', html)
         self.assertIn(
             'id="open-github-editor" target="_blank" rel="noopener noreferrer" '

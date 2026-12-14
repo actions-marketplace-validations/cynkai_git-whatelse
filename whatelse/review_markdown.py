@@ -1,4 +1,4 @@
-"""Render a review as Markdown with optional links to evidence commits."""
+"""Render a review as Markdown with optional file and evidence links."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ import re
 import sys
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from urllib.parse import quote
 
-from .analysis import BROADER_RANKING_LABELS, BroaderRanking, Suggestion
+from .analysis import BROADER_RANKING_LABELS, BroaderRanking
 from .review import Review
 
 
@@ -85,10 +86,15 @@ def normalize_repository_url(url: str) -> str:
     return f"https://{authority}/{owner}/{repository}"
 
 
-def commit_reference(oid: str, url: str | None) -> str:
-    """Render a full commit ID or link it using an already normalized URL."""
+def _validated_commit(oid: str) -> str:
     if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", oid):
         raise MarkdownError("CLI returned an invalid evidence commit ID.")
+    return oid
+
+
+def commit_reference(oid: str, url: str | None) -> str:
+    """Render a full commit ID or link it using an already normalized URL."""
+    _validated_commit(oid)
     return code(oid) if url is None else f"[{oid[:12]}]({url}/commit/{oid})"
 
 
@@ -187,17 +193,37 @@ def empty_review_hint(
     )
 
 
+def _file_reference(path: str, blob_url: str | None) -> str:
+    """Keep malformed paths from a relayed review out of link destinations."""
+    label = code(path)
+    if (
+        blob_url is None
+        or "\0" in path
+        or any(part in ("", ".", "..") for part in path.split("/"))
+    ):
+        return label
+    try:
+        encoded = quote(path, errors="surrogateescape")
+    except UnicodeEncodeError:
+        return label
+    return f"[{label}]({blob_url}/{encoded})"
+
+
 def suggestion_lines(
-    suggestions: Sequence[Suggestion], url: str | None, *, numbered: bool = False
+    review: Review, url: str | None, *, numbered: bool = False
 ) -> list[str]:
     """Render ranked evidence using an already normalized repository URL."""
+    blob_url = None
+    if url and review.scope == "branch" and review.reviewed_head is not None:
+        blob_url = f"{url}/blob/{_validated_commit(review.reviewed_head)}"
     lines: list[str] = []
-    for position, item in enumerate(suggestions, 1):
+    for position, item in enumerate(review.suggestions, 1):
         evidence = [commit_reference(oid, url) for oid in item.evidence]
         marker = f"{position}." if numbered else "-"
+        companion = _file_reference(item.path, blob_url)
         lines.extend(
             [
-                f"{marker} {code(item.path)} changed with {code(item.trigger)} in "
+                f"{marker} {companion} changed with {code(item.trigger)} in "
                 f"{item.together}/{item.trigger_commits} commits "
                 f"({item.confidence:.0%}), {item.lift:.2f}× baseline."
                 + (" Broader suggestion." if item.broader else ""),
@@ -283,7 +309,7 @@ def render_review_markdown(
         lines.append(empty_suggestions_line(review))
         if hint := empty_review_hint(review, code):
             lines.extend(["", hint])
-    lines.extend(suggestion_lines(review.suggestions, url))
+    lines.extend(suggestion_lines(review, url))
     if review.shallow:
         lines.append("Shallow clone. The available history limits the evidence.")
     for path, previous in sorted((review.previous_paths or {}).items()):
