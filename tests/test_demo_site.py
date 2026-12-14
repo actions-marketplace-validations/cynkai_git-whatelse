@@ -33,6 +33,7 @@ class DemoSiteTests(unittest.TestCase):
             html = (output / "index.html").read_text(encoding="utf-8")
             preview = (output / "parser-history.png").read_bytes()
             download = (output / "companion-files.yml").read_bytes()
+            editor = (output / "github-editor.mjs").read_bytes()
             data = json.loads((output / "data.json").read_text(encoding="utf-8"))
 
         self.assertIn(
@@ -78,6 +79,23 @@ class DemoSiteTests(unittest.TestCase):
             '<label for="quick-start-workflow">Complete workflow YAML</label>', html
         )
         self.assertIn('<button id="copy-workflow" type="button" hidden>', html)
+        self.assertEqual(editor, (ROOT / "demo-site/github-editor.mjs").read_bytes())
+        self.assertIn('<script type="module" src="./github-editor.mjs"></script>', html)
+        self.assertIn('<details id="github-editor">', html)
+        self.assertIn('id="editor-fallback"', html)
+        self.assertIn('id="editor-controls" class="guide-content" hidden', html)
+        self.assertIn('id="github-branch" type="text" value="main"', html)
+        self.assertIn('id="github-repo" type="text"', html)
+        self.assertIn('id="editor-error" role="status"', html)
+        self.assertIn(
+            'id="open-github-editor" target="_blank" rel="noopener noreferrer" '
+            'aria-disabled="true"', html,
+        )
+        for guide in ("README.md", "README.ko.md"):
+            self.assertIn(
+                "https://cynkai.github.io/git-whatelse/#github-editor",
+                (ROOT / guide).read_text(encoding="utf-8"),
+            )
         self.assertTrue(preview.startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(data["tool_version"], __version__)
         scenarios = data["scenarios"]
