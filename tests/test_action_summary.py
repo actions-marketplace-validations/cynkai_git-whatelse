@@ -645,7 +645,7 @@ class ActionSummaryTests(unittest.TestCase):
                     self.assertEqual(index.read_bytes(), starting_index)
                     self.assertEqual((root / "README.md").read_text(), "Pending work\n")
 
-    def test_explicit_head_reviews_topic_from_a_synthetic_merge_checkout(self) -> None:
+    def test_default_and_explicit_heads_from_a_synthetic_merge_checkout(self) -> None:
         # Given diverged base/topic commits and a detached synthetic merge checkout.
         with demo_repository() as root, TemporaryDirectory() as temporary:
             env = demo_environment()
@@ -675,30 +675,46 @@ class ActionSummaryTests(unittest.TestCase):
             starting_worktree = git("diff", "--binary")
             summary = Path(temporary) / "summary.md"
             output = Path(temporary) / "output.txt"
+            event = Path(temporary) / "event.json"
+            payload = json.dumps(
+                {"pull_request": {"number": 1, "head": {"sha": topic}}}
+            )
+            note = "This review uses GitHub's merge checkout."
             env.update(
                 WHATELSE_BASE=base,
-                WHATELSE_HEAD=topic,
+                WHATELSE_HEAD="",
+                WHATELSE_SUMMARY_NOTICE="true",
+                GITHUB_EVENT_NAME="pull_request",
+                GITHUB_SHA=merge,
+                GITHUB_EVENT_PATH=str(event),
                 GITHUB_SERVER_URL="https://github.com",
                 GITHUB_REPOSITORY="example/project",
                 GITHUB_STEP_SUMMARY=str(summary),
                 GITHUB_OUTPUT=str(output),
             )
 
-            # When the actual Action reviews the exact pull request revisions.
-            result = subprocess.run(
-                [sys.executable, "-I", "-X", "utf8", str(SCRIPT)],
-                cwd=root,
-                env=env,
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+            def run_action(data: str, **overrides: str) -> dict[str, str]:
+                event.write_text(data)
+                summary.write_bytes(b"")
+                output.write_bytes(b"")
+                result = subprocess.run(
+                    [sys.executable, "-I", "-X", "utf8", str(SCRIPT)],
+                    cwd=root,
+                    env={**env, **overrides},
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.count("::notice"), 1)
+                self.assertNotIn(note, result.stdout + result.stderr)
+                self.assertNotIn(note, output.read_text())
+                return dict(
+                    line.split("=", 1) for line in output.read_text().splitlines()
+                )
 
-            # Then it uses shared history while preserving the existing checkout.
-            self.assertEqual(result.returncode, 0, result.stderr)
-            records = dict(
-                line.split("=", 1) for line in output.read_text().splitlines()
-            )
+            # An explicit PR head uses shared history and needs no checkout guidance.
+            records = run_action(payload, WHATELSE_HEAD=topic)
             self.assertEqual(
                 json.loads(records["review-provenance"]),
                 {
@@ -713,10 +729,37 @@ class ActionSummaryTests(unittest.TestCase):
             )
             self.assertEqual(records["suggestion-count"], "1")
             self.assertIn("4/5 commits (80%)", summary.read_text())
+            self.assertNotIn(note, summary.read_text())
             self.assertIn(
                 f"https://github.com/example/project/commit/{evidence}",
                 summary.read_text(),
             )
+
+            # Only a confirmed default merge checkout gets the optional summary note.
+            (root / "candidate.json").write_text('{"exclude-suggestions":["tests/**"]}')
+            for overrides, data, expected in (
+                ({}, payload, True),
+                ({"WHATELSE_COMPARE_POLICIES": '["candidate.json"]'}, payload, True),
+                ({"WHATELSE_HEAD": merge}, payload, False),
+                ({"GITHUB_EVENT_NAME": "push"}, payload, False),
+                ({"GITHUB_SHA": topic}, payload, False),
+                ({"GITHUB_EVENT_PATH": ""}, payload, False),
+                ({}, "invalid JSON", False),
+                ({}, payload.replace(topic, "bad"), False),
+                ({}, payload.replace(topic, base), False),
+                ({}, payload.replace(topic, merge), False),
+            ):
+                with self.subTest(overrides=overrides, data=data):
+                    records = run_action(data, **overrides)
+                    provenance = json.loads(records["review-provenance"])
+                    self.assertEqual(provenance["reviewed_head"], merge)
+                    self.assertEqual(provenance["history_tip"], base)
+                    self.assertEqual(summary.read_text().count(note), int(expected))
+                    self.assertEqual(
+                        code("head: ${{ github.event.pull_request.head.sha }}")
+                        in summary.read_text(),
+                        expected,
+                    )
             self.assertEqual(git("rev-parse", "HEAD"), merge)
             self.assertEqual(index.read_bytes(), starting_index)
             self.assertEqual(git("diff", "--binary"), starting_worktree)
@@ -1685,7 +1728,10 @@ class ActionSummaryTests(unittest.TestCase):
                 os.environ,
                 {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(output)},
             ):
-                append_review(markdown, review)
+                with patch(
+                    "scripts.action_summary._uses_merge_checkout", return_value=True
+                ):
+                    append_review(markdown, review)
                 self.assertEqual(summary.read_bytes(), expected)
                 first_outputs = output.read_bytes()
 
