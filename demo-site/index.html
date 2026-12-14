@@ -99,9 +99,14 @@
       <details id="committed-pr">
         <summary>Review a committed PR branch</summary>
         <div class="guide-content">
-          <p id="branch-command-hint">Check out your PR branch and fetch its target first. Replace <code>origin/main</code> with the fetched target ref if your PR uses a different branch or remote.</p>
+          <p id="branch-command-hint">Check out your PR branch and fetch its target first. <code>origin/HEAD</code> is the default branch recorded locally for origin. If it’s missing or your PR targets a different branch, use the fetched target ref, such as <code>upstream/release</code>.</p>
+          <div id="staged-options" hidden>
+            <label class="choice"><input id="include-staged" type="checkbox" autocomplete="off" aria-describedby="staged-hint"><span>Include staged changes</span></label>
+          </div>
+          <p id="staged-hint">Stage a suggested test and include staged changes to recheck the whole PR before committing. Unstaged edits and untracked files stay out.</p>
+          <noscript><p>Append <code>--include-staged</code> to include staged changes.</p></noscript>
           <label for="branch-review-command">One-off PR review command</label>
-          <textarea id="branch-review-command" rows="3" readonly spellcheck="false" aria-describedby="branch-command-hint">uvx --from https://github.com/cynkai/git-whatelse/releases/download/v__GIT_WHATELSE_VERSION__/git_whatelse-__GIT_WHATELSE_VERSION__-py3-none-any.whl git-whatelse --base origin/main</textarea>
+          <textarea id="branch-review-command" rows="3" readonly spellcheck="false" aria-describedby="branch-command-hint staged-hint">uvx --from https://github.com/cynkai/git-whatelse/releases/download/v__GIT_WHATELSE_VERSION__/git_whatelse-__GIT_WHATELSE_VERSION__-py3-none-any.whl git-whatelse --base origin/HEAD</textarea>
           <div class="quick-start-actions">
             <button id="copy-branch-command" type="button" hidden>Copy PR review command</button>
           </div>

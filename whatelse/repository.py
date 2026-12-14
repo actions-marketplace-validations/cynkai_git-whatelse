@@ -231,6 +231,12 @@ class Repository:
             allow_missing=True,
         )
         if result.returncode:
+            if revision == "origin/HEAD":
+                raise GitError(
+                    "Could not resolve 'origin/HEAD' to a commit. "
+                    "This name refers to origin's locally recorded default branch. "
+                    "Pass the fetched target explicitly, e.g. --base origin/main."
+                )
             raise GitError(
                 f"Could not resolve {revision!r} to a commit. "
                 "Check the name, or fetch it if it exists only on a remote."
@@ -334,6 +340,50 @@ class Repository:
     def staged_changes(self, *, base_oid: str | None = None) -> tuple[PathChange, ...]:
         """Read index changes, pairing byte-identical moves as renames."""
         return parse_changes(self._staged_diff(_RENAME_OPTIONS, base_oid))
+
+    def preview_changes(
+        self, base_oid: str, head_oid: str, *, follow_renames: bool
+    ) -> tuple[tuple[PathChange, ...], tuple[PathChange, ...]]:
+        """Read the net PR diff and, for rename history, the staged delta."""
+        if self._git("rev-parse", "--is-bare-repository").stdout.strip() == b"true":
+            raise GitError("--include-staged requires a working tree with an index.")
+        options = (
+            _RENAME_OPTIONS if follow_renames else (*_DIFF_OPTIONS[1:], "--name-status")
+        )
+
+        def read(oid: str) -> tuple[PathChange, ...]:
+            changes = parse_changes(
+                self._staged_diff((*options, "--ita-invisible-in-index"), oid)
+            )
+            if any(change.kind == "U" for change in changes):
+                raise GitError(
+                    "Resolve unmerged paths in the index before using --include-staged."
+                )
+            return changes
+
+        if not follow_renames or base_oid == head_oid:
+            delta = read(base_oid)
+            return delta, delta if follow_renames else ()
+
+        # Git replaces the index atomically. Do not combine the net change
+        # from one index with a rename chain from another.
+        raw = self._git("rev-parse", "--git-path", "index").stdout
+        index = self.root / os.fsdecode(raw.removesuffix(b"\n"))
+
+        def identity() -> tuple[int, ...] | None:
+            try:
+                info = index.stat()
+            except FileNotFoundError:
+                return None
+            except OSError as exc:
+                raise GitError(f"Could not inspect the index: {exc}") from exc
+            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+        before = identity()
+        net, staged = read(base_oid), read(head_oid)
+        if identity() != before:
+            raise GitError("Index changed while reading staged renames. Retry the review.")
+        return net, staged
 
     def intent_to_add(self, *, base_oid: str) -> set[str]:
         """Identify placeholder entries without reading worktree contents."""
@@ -593,19 +643,27 @@ class Repository:
         return parse_changes(self._git(*args).stdout)
 
     def branch_rename_deltas(
-        self, base_oid: str, limit: int, *, head_oid: str | None = None
+        self,
+        base_oid: str,
+        limit: int,
+        *,
+        head_oid: str | None = None,
+        staged_delta: tuple[PathChange, ...] = (),
+        net_delta: tuple[PathChange, ...] | None = None,
     ) -> list[tuple[PathChange, ...]]:
         """Read individual branch transitions when the first-parent chain fits.
 
         Fall back to the net tree change if the base is outside that chain or
-        the history window cannot reach it.
+        the history window cannot reach it. A nonempty staged change takes
+        the same slot as the commit it previews.
         """
         base = self.resolve_revision(base_oid)
         head = _pinned_treeish(head_oid)
+        prefix = [staged_delta] if staged_delta else []
         if base == (self.head() if head_oid is None else head_oid):
-            return []
+            return prefix
         records = self._history_records(head, limit, _RENAME_OPTIONS, exclude_base=base)
-        if records:
+        if records and len(records) + len(prefix) <= limit:
             boundary = self._git(
                 "rev-parse",
                 "--verify",
@@ -617,8 +675,10 @@ class Repository:
                 boundary.returncode == 0
                 and boundary.stdout.decode("ascii").strip() == base
             ):
-                return [parse_changes(names) for _, names in records]
-        return [self.branch_path_changes(base, head_oid=head_oid)]
+                return prefix + [parse_changes(names) for _, names in records]
+        if net_delta is None:
+            net_delta = self.branch_path_changes(base, head_oid=head_oid)
+        return [net_delta]
 
     def first_changed_line(
         self, base_oid: str, path: str, *, head_oid: str

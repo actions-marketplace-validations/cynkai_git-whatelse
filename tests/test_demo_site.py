@@ -41,8 +41,11 @@ class DemoSiteTests(unittest.TestCase):
         self.assertEqual(
             textarea_value(html, "branch-review-command"),
             f"uvx --from https://github.com/cynkai/git-whatelse/releases/download/v{__version__}/"
-            f"git_whatelse-{__version__}-py3-none-any.whl git-whatelse --base origin/main",
+            f"git_whatelse-{__version__}-py3-none-any.whl git-whatelse --base origin/HEAD",
         )
+        self.assertIn('<div id="staged-options" hidden>', html)
+        self.assertIn('id="include-staged" type="checkbox"', html)
+        self.assertIn("<noscript><p>Append <code>--include-staged</code>", html)
         self.assertIn(
             f'href="https://github.com/cynkai/git-whatelse/blob/v{__version__}/'
             'examples/companion-files.yml"',

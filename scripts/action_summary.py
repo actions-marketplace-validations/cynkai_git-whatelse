@@ -209,6 +209,14 @@ def _append_outputs(
         summary_written = _append_step_summary(
             summary, markdown, review, candidates, has_outputs=output is not None
         )
+        if summary_written and _uses_merge_checkout(review):
+            setting = code("head: ${{ github.event.pull_request.head.sha }}")
+            note = (
+                "\n\nThis review uses GitHub's merge checkout. "
+                f"To review the PR head instead, set {setting} under {code('with')}.\n"
+            ).encode()
+            if summary.tell() + len(note) <= MAX_STEP_SUMMARY_BYTES:
+                summary.write(note)
         summary.flush()
         if output is not None:
             output.write(output_bytes)
@@ -220,6 +228,26 @@ def _append_outputs(
             f"::notice title=Git Whatelse::{message} "
             "Open the workflow run Summary for the review."
         )
+
+
+def _uses_merge_checkout(review: Review) -> bool:
+    """Only explain a default PR checkout when local Git confirms its head parent."""
+    merge = review.reviewed_head
+    if (
+        os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
+        or os.environ.get("WHATELSE_HEAD")
+        or not merge
+        or merge != os.environ.get("GITHUB_SHA")
+        or not COMMIT_ID.fullmatch(merge)
+    ):
+        return False
+    try:
+        head = pull_request_event().head_sha
+        if not head or head == merge:
+            return False
+        return Repository.discover().resolve_revision(f"{merge}^2") == head
+    except (OSError, ValueError, GitError):
+        return False
 
 
 def _empty_notice(review: Review) -> str:

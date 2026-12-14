@@ -99,8 +99,11 @@ def collect_review(
     *,
     head: str | None = None,
     worktree: bool = False,
+    include_staged: bool = False,
     follow_renames: bool = False,
 ) -> ReviewSnapshot:
+    if include_staged and (base is None or head is not None or worktree):
+        raise GitError("--include-staged requires --base without --head or --worktree.")
     if head is not None and (base is None or worktree):
         raise GitError(
             "An explicit review head requires a committed branch comparison."
@@ -109,6 +112,7 @@ def collect_review(
     head_oid = None
     review_base = None
     delta: tuple[PathChange, ...] = ()
+    staged_delta: tuple[PathChange, ...] = ()
     if base is None:
         tip = repo.head()
         if worktree:
@@ -131,13 +135,24 @@ def collect_review(
             )
         review_base = repo.resolve_revision(base)
         tip = repo.merge_base(review_base, head_oid=head_oid)
-        if follow_renames:
-            delta = repo.branch_path_changes(tip, head_oid=head_oid)
+        if include_staged:
+            delta, staged_delta = repo.preview_changes(
+                tip, head_oid, follow_renames=follow_renames
+            )
             changed = _changed_paths(delta)
+            # Reconstruct the index from the same net diff. A second ls-files
+            # could capture later edits and would include intent-to-add paths.
+            candidates = repo.head_paths(head_oid=tip) - changed
+            candidates.update(change.path for change in delta if change.kind != "D")
+            scope = "branch+staged"
         else:
-            changed = repo.branch_changes(tip, head_oid=head_oid)
-        candidates = repo.head_paths(head_oid=head_oid)
-        scope = "branch"
+            if follow_renames:
+                delta = repo.branch_path_changes(tip, head_oid=head_oid)
+                changed = _changed_paths(delta)
+            else:
+                changed = repo.branch_changes(tip, head_oid=head_oid)
+            candidates = repo.head_paths(head_oid=head_oid)
+            scope = "branch"
 
     bridge: list[tuple[PathChange, ...]] | None = None
     if worktree_snapshot is not None:
@@ -164,7 +179,9 @@ def collect_review(
     previous_paths: dict[str, list[str]] | None = {} if follow_renames else None
     if follow_renames and tip:
         if base is not None:
-            bridge = repo.branch_rename_deltas(tip, limit, head_oid=head_oid)
+            bridge = repo.branch_rename_deltas(
+                tip, limit, head_oid=head_oid, staged_delta=staged_delta, net_delta=delta
+            )
         projected = project_history(
             repo.rename_history(tip, limit),
             candidates,
@@ -176,10 +193,13 @@ def collect_review(
     else:
         history = repo.history(tip, limit) if tip else []
 
+    shallow = repo.shallow()
+    if include_staged and repo.head() != head_oid:
+        raise GitError("HEAD changed while reading the index. Retry the review.")
     return ReviewSnapshot(
         scope,
         tip,
-        repo.shallow(),
+        shallow,
         changed,
         candidates,
         history,
@@ -197,10 +217,17 @@ def inspect_diff(
     *,
     head: str | None = None,
     worktree: bool = False,
+    include_staged: bool = False,
     follow_renames: bool = False,
     focus_patterns: tuple[str, ...] = (),
 ) -> Review:
     snapshot = collect_review(
-        repo, limit, base, head=head, worktree=worktree, follow_renames=follow_renames
+        repo,
+        limit,
+        base,
+        head=head,
+        worktree=worktree,
+        include_staged=include_staged,
+        follow_renames=follow_renames,
     )
     return snapshot.review(settings, focus_patterns=focus_patterns)

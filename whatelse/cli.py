@@ -120,7 +120,9 @@ def show_review(result: Review) -> None:
                 result.focus_patterns, len(result.focus_paths), len(result.changed)
             )
         )
-    if not result.changed:
+    if not result.changed and result.scope == "branch+staged":
+        print("No net changes between the merge base and the index.")
+    elif not result.changed:
         print(
             "No staged changes. Use --worktree to review local edits and new files. "
             "Stage files with git add, or compare a branch with --base REF."
@@ -476,6 +478,11 @@ def make_parser() -> argparse.ArgumentParser:
         metavar="REF",
         help="review this commit with --base without switching the checkout",
     )
+    review_scope.add_argument(
+        "--include-staged",
+        action="store_true",
+        help="with --base, preview the whole branch as if you committed the current index",
+    )
     ranking.add_argument(
         "--follow-renames",
         action=argparse.BooleanOptionalAction,
@@ -705,6 +712,11 @@ def validate_flags(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("--head requires --base in review or explain mode")
     if args.worktree and args.mode not in ("review", "explain"):
         parser.error("--worktree applies to review mode and explain")
+    if args.include_staged:
+        if args.base is None or args.mode not in ("review", "explain"):
+            parser.error("--include-staged requires --base in review or explain mode")
+        if args.head is not None:
+            parser.error("--include-staged uses the current checkout and cannot use --head")
     if args.markdown and args.mode not in ("review", "demo", "replay", "explain"):
         parser.error("--markdown applies to review, demo, replay and explain")
     if args.repository_url is not None:
@@ -943,7 +955,9 @@ def _run(
                 print("Demo: src/parser.py is staged in a temporary repository.\n")
         else:
             reference = args.revision if args.mode == "replay" else args.base
-            repo = Repository.discover(allow_bare=reference is not None)
+            repo = Repository.discover(
+                allow_bare=reference is not None and not args.include_staged
+            )
             loaded = load_policy(repo, reference, enabled=not args.no_config)
             policy = replace(loaded.policy, **overrides)
             source = loaded.source
@@ -988,6 +1002,7 @@ def _run(
                     loaded.base,
                     head=args.head,
                     worktree=args.worktree,
+                    include_staged=args.include_staged,
                     follow_renames=policy.follow_renames,
                 )
                 print_explanation(
@@ -1014,6 +1029,7 @@ def _run(
                     loaded.base,
                     head=args.head,
                     worktree=args.worktree,
+                    include_staged=args.include_staged,
                     follow_renames=policy.follow_renames,
                 )
                 comparison = compare_review_policies(
@@ -1047,6 +1063,7 @@ def _run(
                 loaded.base,
                 head=args.head,
                 worktree=args.worktree,
+                include_staged=args.include_staged,
                 follow_renames=policy.follow_renames,
                 focus_patterns=focus_patterns,
             )

@@ -443,6 +443,74 @@ class CliTests(unittest.TestCase):
             comparison_markdown.stdout,
         )
 
+    def test_staged_preview_rechecks_a_suggested_test_before_commit(self) -> None:
+        with demo_repository() as root:
+            base = git(root, "rev-parse", "HEAD")
+            git(root, "update-ref", "refs/remotes/origin/trunk", base)
+            git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+            git(root, "switch", "-qc", "topic")
+            git(root, "commit", "-qm", "Add a parser alias")
+            head = git(root, "rev-parse", "HEAD")
+            path = "tests/test_parser.py"
+            (root / path).write_text("# New alias test\n", encoding="utf-8")
+            git(root, "add", path)
+            (root / "candidate.json").write_text("{}", encoding="utf-8")
+            index = root / ".git" / "index"
+            before = index.read_bytes()
+            branch = ("--base", "origin/HEAD")
+            preview = (*branch, "--include-staged")
+            committed = cli(root, *branch, "--json")
+            staged = cli(root, *preview, "--json")
+            explained = cli(root, "explain", *preview, "--json", "--", path)
+            compared = cli(root, *preview, "--compare-policy", "candidate.json", "--json")
+            text = cli(root, *preview)
+            markdown = cli(root, *preview, "--markdown")
+            self.assertEqual(index.read_bytes(), before)
+            self.assertEqual(git(root, "rev-parse", "HEAD"), head)
+
+        for result in (committed, staged, explained, compared, text, markdown):
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(committed.stdout)["suggestions"][0]["path"], path)
+        report = json.loads(staged.stdout)
+        self.assertEqual(report["changed"], ["src/parser.py", path])
+        self.assertEqual(report["suggestions"], [])
+        self.assertEqual(json.loads(explained.stdout)["status"], "already_changed")
+        for result in (staged, explained, compared):
+            data = json.loads(result.stdout)
+            self.assertEqual(data["scope"], "branch+staged")
+            self.assertEqual(data["history_tip"], base)
+            self.assertEqual(data["review_base"], base)
+            self.assertEqual(data["reviewed_head"], head)
+        for result in (text, markdown):
+            self.assertIn("Branch head before staged changes", result.stdout)
+            self.assertIn("Unstaged edits and untracked files are excluded", result.stdout)
+            rendered = html.unescape(result.stdout)
+            self.assertIn(f"explain --base {base} --include-staged -- PATH", rendered)
+            self.assertNotIn("--head", rendered)
+
+    def test_staged_preview_reports_net_revert_and_missing_default_branch(self) -> None:
+        with demo_repository() as root:
+            base = git(root, "rev-parse", "HEAD")
+            git(root, "commit", "-qm", "Add an alias")
+            git(root, "restore", "--source", base, "--staged", "src/parser.py")
+            missing = cli(root, "--base", "origin/HEAD", "--include-staged")
+            for output in ((), ("--markdown",)):
+                result = cli(root, "--base", base, "--include-staged", *output)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("No net changes between the merge base and the index", result.stdout)
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("locally recorded default branch", missing.stderr)
+        self.assertIn("--base origin/main", missing.stderr)
+
+    def test_staged_preview_requires_branch_and_current_checkout(self) -> None:
+        with TemporaryDirectory() as temporary:
+            for args in ((), ("config", "--base", "main"), ("--base", "main", "--head", "HEAD")):
+                with self.subTest(args=args):
+                    result = cli(Path(temporary), *args, "--include-staged")
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("--include-staged", result.stderr)
+                    self.assertIn("cannot use --head" if "--head" in args else "requires --base", result.stderr)
+
     def test_shallow_branch_review_points_to_the_history_it_needs(self) -> None:
         with demo_repository() as root, TemporaryDirectory() as temporary:
             git(root, "switch", "-qc", "topic")
