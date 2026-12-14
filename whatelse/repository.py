@@ -231,6 +231,12 @@ class Repository:
             allow_missing=True,
         )
         if result.returncode:
+            if revision == "origin/HEAD":
+                raise GitError(
+                    "Could not resolve 'origin/HEAD' to a commit. "
+                    "This name refers to origin's locally recorded default branch. "
+                    "Pass the fetched target explicitly, e.g. --base origin/main."
+                )
             raise GitError(
                 f"Could not resolve {revision!r} to a commit. "
                 "Check the name, or fetch it if it exists only on a remote."
@@ -334,6 +340,50 @@ class Repository:
     def staged_changes(self, *, base_oid: str | None = None) -> tuple[PathChange, ...]:
         """Read index changes, pairing byte-identical moves as renames."""
         return parse_changes(self._staged_diff(_RENAME_OPTIONS, base_oid))
+
+    def preview_changes(
+        self, base_oid: str, head_oid: str, *, follow_renames: bool
+    ) -> tuple[tuple[PathChange, ...], tuple[PathChange, ...]]:
+        """Read the net PR diff and, for rename history, the staged delta."""
+        if self._git("rev-parse", "--is-bare-repository").stdout.strip() == b"true":
+            raise GitError("--include-staged requires a working tree with an index.")
+        options = (
+            _RENAME_OPTIONS if follow_renames else (*_DIFF_OPTIONS[1:], "--name-status")
+        )
+
+        def read(oid: str) -> tuple[PathChange, ...]:
+            changes = parse_changes(
+                self._staged_diff((*options, "--ita-invisible-in-index"), oid)
+            )
+            if any(change.kind == "U" for change in changes):
+                raise GitError(
+                    "Resolve unmerged paths in the index before using --include-staged."
+                )
+            return changes
+
+        if not follow_renames or base_oid == head_oid:
+            delta = read(base_oid)
+            return delta, delta if follow_renames else ()
+
+        # Git replaces the index atomically. Do not combine the net change
+        # from one index with a rename chain from another.
+        raw = self._git("rev-parse", "--git-path", "index").stdout
+        index = self.root / os.fsdecode(raw.removesuffix(b"\n"))
+
+        def identity() -> tuple[int, ...] | None:
+            try:
+                info = index.stat()
+            except FileNotFoundError:
+                return None
+            except OSError as exc:
+                raise GitError(f"Could not inspect the index: {exc}") from exc
+            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+        before = identity()
+        net, staged = read(base_oid), read(head_oid)
+        if identity() != before:
+            raise GitError("Index changed while reading staged renames. Retry the review.")
+        return net, staged
 
     def intent_to_add(self, *, base_oid: str) -> set[str]:
         """Identify placeholder entries without reading worktree contents."""

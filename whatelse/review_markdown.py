@@ -98,7 +98,8 @@ def history_tip_line(
     """Describe the commit that anchors the history used for review."""
     if tip is None:
         return "History tip unavailable."
-    label = "History tip (merge base)" if scope == "branch" else "History tip"
+    branch = scope in ("branch", "branch+staged")
+    label = "History tip (merge base)" if branch else "History tip"
     return f"{label} {format_tip(tip)}."
 
 
@@ -114,7 +115,13 @@ def review_revision_lines(
     lines = [history_tip_line(scope, history_tip, format_oid)]
     if review_base is not None and review_base != history_tip:
         lines.append(f"Comparison base {format_oid(review_base)}.")
-    if reviewed_head is not None:
+    if scope == "branch+staged":
+        if reviewed_head is not None:
+            lines.append(f"Branch head before staged changes {format_oid(reviewed_head)}.")
+        lines.append(
+            "Preview includes staged changes. Unstaged edits and untracked files are excluded."
+        )
+    elif reviewed_head is not None:
         lines.append(f"Reviewed head {format_oid(reviewed_head)}.")
     return lines
 
@@ -154,9 +161,9 @@ def empty_suggestions_line(review: Review) -> str:
 def empty_review_hint(
     review: Review, format_command: Callable[[str], str] = str
 ) -> str | None:
-    """Offer a path explanation anchored to an ordinary empty branch review."""
+    """Keep the explanation in the same branch or index scope as the review."""
     if (
-        review.scope != "branch"
+        review.scope not in ("branch", "branch+staged")
         or not review.changed
         or review.suggestions
         or review.eligible_commits == 0
@@ -165,15 +172,18 @@ def empty_review_hint(
         or review.reviewed_head is None
     ):
         return None
-    command = (
-        f"git whatelse explain --base {review.review_base} "
-        f"--head {review.reviewed_head} -- PATH"
+    staged = review.scope == "branch+staged"
+    target = "--include-staged" if staged else f"--head {review.reviewed_head}"
+    command = f"git whatelse explain --base {review.review_base} {target} -- PATH"
+    checkout = (
+        "Run in the same checkout before changing HEAD or the index."
+        if staged
+        else "Run in a local checkout with these commits available."
     )
     return (
         f"To investigate an expected file, run {format_command(command)}. "
         "Replace PATH with its repository-relative path and reapply review "
-        f"options before {format_command('--')}. "
-        "Run in a local checkout with these commits available."
+        f"options before {format_command('--')}. {checkout}"
     )
 
 
@@ -264,6 +274,7 @@ def render_review_markdown(
                 f"use {code('--base REF')} with your pull request's target branch as REF."
             ),
             "branch": "No changes since the merge base. Check the base and head.",
+            "branch+staged": "No net changes between the merge base and the index.",
         }
         lines.append(messages.get(review.scope, "No changed paths."))
     elif review.focus_patterns and not review.focus_paths:
