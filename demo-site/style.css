@@ -317,7 +317,7 @@ summary:hover { color: var(--green); }
 
 .quick-start input[type="text"] { margin-block-start: calc(var(--u) * 2); }
 .quick-start input[aria-invalid="true"] { border-color: var(--amber); }
-#target-error, #editor-error { color: var(--amber); }
+#target-error, #editor-error { color: var(--amber); overflow-wrap: anywhere; }
 #editor-error:empty { display: none; }
 
 #github-editor {
