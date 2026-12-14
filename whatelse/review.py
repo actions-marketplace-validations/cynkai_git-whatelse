@@ -179,9 +179,9 @@ def collect_review(
     previous_paths: dict[str, list[str]] | None = {} if follow_renames else None
     if follow_renames and tip:
         if base is not None:
-            bridge = repo.branch_rename_deltas(tip, limit, head_oid=head_oid)
-            if include_staged:
-                bridge.insert(0, staged_delta)
+            bridge = repo.branch_rename_deltas(
+                tip, limit, head_oid=head_oid, staged_delta=staged_delta, net_delta=delta
+            )
         projected = project_history(
             repo.rename_history(tip, limit),
             candidates,

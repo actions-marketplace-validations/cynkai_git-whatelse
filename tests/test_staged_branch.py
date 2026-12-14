@@ -81,6 +81,26 @@ class StagedBranchTests(unittest.TestCase):
         review = snapshot.review(Settings(), focus_patterns=("src/two.py",))
         self.assertEqual([s.path for s in review.suggestions], ["tests/test_parser.py"])
 
+    def test_rename_window_matches_committing_the_staged_change(self) -> None:
+        self.git("commit", "-qm", "Change parser")
+        self.git("mv", "src/parser.py", "src/one.py")
+        self.git("commit", "-qm", "Move parser")
+        self.git("mv", "src/one.py", "src/two.py")
+
+        def lineage(staged: bool) -> list[dict[str, list[str]] | None]:
+            return [
+                collect_review(
+                    self.repo, limit, "main", include_staged=staged, follow_renames=True
+                ).previous_paths
+                for limit in (1, 2, 3)
+            ]
+
+        preview = lineage(True)
+        self.assertEqual(preview, [{}, {}, {"src/two.py": ["src/one.py", "src/parser.py"]}])
+        self.git("commit", "-qm", "Move again")
+        self.assertEqual(lineage(False), preview)
+        self.assertEqual(lineage(True), preview)
+
     def test_replaced_index_between_net_and_staged_rename_reads_is_rejected(self) -> None:
         self.git("mv", "src/parser.py", "src/one.py")
         self.git("commit", "-qm", "Move parser")

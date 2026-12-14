@@ -643,19 +643,27 @@ class Repository:
         return parse_changes(self._git(*args).stdout)
 
     def branch_rename_deltas(
-        self, base_oid: str, limit: int, *, head_oid: str | None = None
+        self,
+        base_oid: str,
+        limit: int,
+        *,
+        head_oid: str | None = None,
+        staged_delta: tuple[PathChange, ...] = (),
+        net_delta: tuple[PathChange, ...] | None = None,
     ) -> list[tuple[PathChange, ...]]:
         """Read individual branch transitions when the first-parent chain fits.
 
         Fall back to the net tree change if the base is outside that chain or
-        the history window cannot reach it.
+        the history window cannot reach it. A nonempty staged change takes
+        the same slot as the commit it previews.
         """
         base = self.resolve_revision(base_oid)
         head = _pinned_treeish(head_oid)
+        prefix = [staged_delta] if staged_delta else []
         if base == (self.head() if head_oid is None else head_oid):
-            return []
+            return prefix
         records = self._history_records(head, limit, _RENAME_OPTIONS, exclude_base=base)
-        if records:
+        if records and len(records) + len(prefix) <= limit:
             boundary = self._git(
                 "rev-parse",
                 "--verify",
@@ -667,8 +675,10 @@ class Repository:
                 boundary.returncode == 0
                 and boundary.stdout.decode("ascii").strip() == base
             ):
-                return [parse_changes(names) for _, names in records]
-        return [self.branch_path_changes(base, head_oid=head_oid)]
+                return prefix + [parse_changes(names) for _, names in records]
+        if net_delta is None:
+            net_delta = self.branch_path_changes(base, head_oid=head_oid)
+        return [net_delta]
 
     def first_changed_line(
         self, base_oid: str, path: str, *, head_oid: str
