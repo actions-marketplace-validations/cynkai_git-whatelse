@@ -69,7 +69,7 @@ body {
 
 a { color: inherit; text-underline-offset: 0.22em; }
 a:hover { color: var(--green); }
-a:focus-visible, summary:focus-visible, button:focus-visible, textarea:focus-visible,
+a:focus-visible, summary:focus-visible, button:focus-visible, textarea:focus-visible, #branch-target:focus-visible,
 .choice:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
@@ -294,13 +294,14 @@ summary:hover { color: var(--green); }
 .quick-start p { color: var(--muted); }
 .quick-start label { font-size: var(--small); font-weight: 700; }
 .quick-start .choice { background: var(--inset); }
-#annotation-hint {
+#annotation-hint, #pin-hint, #target-error:not(:empty) {
   margin-block-start: calc(var(--u) * 2);
   font-size: var(--small);
 }
 .guide-content { display: grid; gap: calc(var(--u) * 3); }
 
-.quick-start textarea {
+.quick-start textarea, #branch-target {
+  min-inline-size: 0;
   inline-size: 100%;
   min-block-size: calc(var(--u) * 12);
   padding: calc(var(--u) * 3);
@@ -313,6 +314,10 @@ summary:hover { color: var(--green); }
   font: var(--base)/1.5 var(--mono);
   word-break: break-all;
 }
+
+#branch-target { margin-block-start: calc(var(--u) * 2); }
+#branch-target[aria-invalid="true"] { border-color: var(--amber); }
+#target-error { color: var(--amber); }
 
 #existing-ci-step {
   word-break: normal;
@@ -347,7 +352,12 @@ summary:hover { color: var(--green); }
   cursor: pointer;
 }
 
-.quick-start-actions button:hover { background: var(--action-hover); }
+.quick-start-actions button:enabled:hover { background: var(--action-hover); }
+.quick-start-actions button:disabled {
+  background: var(--inset);
+  color: var(--muted);
+  cursor: not-allowed;
+}
 
 #quick-start-workflow {
   margin-block-start: calc(var(--u) * 2);

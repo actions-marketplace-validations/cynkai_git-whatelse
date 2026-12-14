@@ -11,9 +11,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.build_demo_site import ROOT, build_site
+from scripts.build_demo_site import ROOT, build_site, release_commit
 from whatelse import __version__
-from whatelse.demo import demo_environment
+from whatelse.action_workflow import ActionSHA, step_text, workflow_text
+from whatelse.demo import demo_environment, demo_repository
 
 
 def textarea_value(html: str, field_id: str) -> str:
@@ -44,6 +45,10 @@ class DemoSiteTests(unittest.TestCase):
             f"git_whatelse-{__version__}-py3-none-any.whl git-whatelse --base origin/HEAD",
         )
         self.assertIn('<div id="staged-options" hidden>', html)
+        self.assertIn('id="branch-target" type="text" value="origin/HEAD"', html)
+        self.assertIn('id="target-error" role="status"', html)
+        self.assertNotIn("pin-action", html)
+        self.assertNotIn("__GIT_WHATELSE_PINNED_SETUP__", html)
         self.assertIn('id="include-staged" type="checkbox"', html)
         self.assertIn("<noscript><p>Append <code>--include-staged</code>", html)
         self.assertIn(
@@ -195,6 +200,51 @@ class DemoSiteTests(unittest.TestCase):
             self.assertNotIn(
                 "suggestion-annotations", textarea_value(html, "quick-start-workflow")
             )
+
+    def test_release_pin_requires_the_matching_checkout_and_tag(self) -> None:
+        with demo_repository() as root:
+            def git(*args: str) -> str:
+                return subprocess.check_output(
+                    ["git", *args], cwd=root, env=demo_environment(), text=True
+                ).strip()
+
+            tag = f"v{__version__}"
+            with self.assertRaisesRegex(ValueError, "Fetch"):
+                release_commit(root)
+            git("tag", "-a", tag, "-m", "Annotated release")
+            self.assertEqual(release_commit(root), git("rev-parse", "HEAD"))
+            git("commit", "-qm", "Newer than the tag")
+            with self.assertRaisesRegex(ValueError, "must match"):
+                release_commit(root)
+
+    def test_release_pin_has_matching_downloads_steps_and_fallbacks(self) -> None:
+        sha = ActionSHA("abcdef0123" * 4)
+        with (
+            TemporaryDirectory() as temporary,
+            patch("scripts.build_demo_site.release_commit", return_value=sha) as resolve,
+        ):
+            output = Path(temporary) / "site"
+            build_site(output, pin_release=True)
+            resolve.assert_called_once_with(ROOT)
+            html = (output / "index.html").read_text(encoding="utf-8")
+            self.assertIn(f'value="{sha}"', html)
+            self.assertIn(f"/commit/{sha}", html)
+            self.assertEqual(textarea_value(html, "quick-start-workflow"), workflow_text())
+            for annotated in (False, True):
+                variant = "pinned-annotated" if annotated else "pinned"
+                name = f"companion-files-{variant}.yml"
+                self.assertIn(f'href="./{name}" download="companion-files.yml"', html)
+                expected = workflow_text(action_sha=sha, suggestion_annotations=annotated)
+                self.assertEqual((output / name).read_bytes(), expected.encode())
+                for part, content in (
+                    ("workflow", expected),
+                    ("step", step_text(action_sha=sha, suggestion_annotations=annotated)),
+                ):
+                    template = re.search(
+                        rf'<template id="{variant}-{part}">(.*?)</template>', html, re.DOTALL
+                    )
+                    self.assertIsNotNone(template)
+                    self.assertEqual(unescape(template.group(1)), content)
 
     def test_workflow_text_is_html_safe_and_preserved_verbatim(self) -> None:
         source = (
