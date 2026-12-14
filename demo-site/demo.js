@@ -181,6 +181,7 @@ function enableWorkflowOptions() {
       (option.checked ? " --suggestion-annotations" : "");
     download.setAttribute("href", variant ? `./companion-files-${variant}.yml` : "./companion-files.yml");
     download.download = variant ? "companion-files.yml" : "";
+    workflow.dispatchEvent(new Event("change"));
     resetWorkflow();
     resetInstall();
     resetStep();

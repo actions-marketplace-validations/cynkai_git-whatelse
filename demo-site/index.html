@@ -18,6 +18,7 @@
   <link rel="canonical" href="https://cynkai.github.io/git-whatelse/">
   <link rel="stylesheet" href="./style.css">
   <script src="./demo.js" defer></script>
+  <script type="module" src="./github-editor.mjs"></script>
 </head>
 <body>
   <header class="site-header page">
@@ -122,7 +123,7 @@
 
     <section class="quick-start" id="use-in-a-pull-request" aria-labelledby="pr-start-title">
       <h2 id="pr-start-title" class="panel-title">Check companion files in pull requests</h2>
-      <p id="workflow-hint">For a new workflow, save the YAML as <code>.github/workflows/companion-files.yml</code> on a branch in your repository. Commit it, then open or update its pull request.</p>
+      <p id="workflow-hint">Save <code>.github/workflows/companion-files.yml</code> on your PR branch. Choose your options, then open the GitHub editor or copy the workflow.</p>
       <div id="annotation-options" hidden>
         <label class="choice">
           <input id="show-annotations" type="checkbox" autocomplete="off" aria-describedby="annotation-hint">
@@ -133,6 +134,27 @@
       <template id="annotated-workflow">__GIT_WHATELSE_ANNOTATED_WORKFLOW__</template>
       <template id="annotated-step">__GIT_WHATELSE_ANNOTATED_STEP__</template>
       __GIT_WHATELSE_PINNED_SETUP__
+      <details id="github-editor">
+        <summary>Create the workflow on GitHub</summary>
+        <p id="editor-fallback">The editor shortcut needs JavaScript. Download the workflow below and add it to <code>.github/workflows/</code> on your branch.</p>
+        <div id="editor-controls" class="guide-content" hidden>
+          <p id="github-hint">Enter the repository and an existing branch. For an open PR, use its source branch. Check the branch name if your default differs from <code>main</code>.</p>
+          <div class="editor-fields">
+            <label>Repository
+              <input id="github-repo" type="text" placeholder="owner/repo" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="github-hint editor-error">
+            </label>
+            <label>Branch
+              <input id="github-branch" type="text" value="main" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="github-hint editor-error">
+            </label>
+          </div>
+          <p id="editor-error" role="status"></p>
+          <div class="quick-start-actions">
+            <a id="open-github-editor" target="_blank" rel="noopener noreferrer" aria-disabled="true">Open GitHub editor<span aria-hidden="true"> ↗</span></a>
+            <span>Nothing is committed automatically.</span>
+          </div>
+          <p>Opening the link sends the repository, branch and selected YAML to GitHub. Review the file and choose a new branch when starting a PR. If the file exists or the editor opens blank, <a href="#quick-start-workflow">view the YAML</a>.</p>
+        </div>
+      </details>
       <div class="quick-start-actions">
         <button id="copy-workflow" type="button" hidden>Copy workflow</button>
         <a href="./companion-files.yml" download>Download workflow</a>
@@ -162,6 +184,7 @@
         <summary>Add one step to existing CI</summary>
         <div class="guide-content">
           <p id="existing-ci-hint">Enable <code>pull_request</code> in your workflow, or <code>merge_group</code> for a merge queue. Set <code>fetch-depth: 0</code> on <code>actions/checkout</code>. Paste the YAML after checkout under <code>steps</code>, matching the indentation of the other steps.</p>
+          <p>Upgrading? Update the existing step’s <code>uses</code> line and keep your inputs and conditions. Each step ID must be unique in its job.</p>
           <label for="existing-ci-step">Existing CI step YAML</label>
           <textarea id="existing-ci-step" rows="9" readonly spellcheck="false" aria-describedby="existing-ci-hint">__GIT_WHATELSE_STEP__</textarea>
           <div class="quick-start-actions">

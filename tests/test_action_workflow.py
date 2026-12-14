@@ -16,6 +16,15 @@ PROJECT = Path(__file__).resolve().parents[1]
 ACTION_SHA = "ABCDEF0123456789" * 2 + "01234567"
 
 
+def readme_workflow() -> str:
+    readme = (PROJECT / "README.md").read_text(encoding="utf-8")
+    return next(
+        block.split("```", 1)[0]
+        for block in readme.split("```yaml\n")[1:]
+        if block.startswith("name: Check companion files\non: pull_request\n")
+    )
+
+
 def git(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     env = demo_environment()
     env["PATH"] = str(PROJECT) + os.pathsep + env.get("PATH", "")
@@ -371,6 +380,39 @@ class ActionWorkflowTests(unittest.TestCase):
                     self.assertEqual(path.stat().st_mtime_ns, before)
             self.assertEqual(index.read_bytes(), original)
 
+    def test_check_recognizes_the_readme_and_marketplace_pr_only_workflow(self) -> None:
+        snippet = readme_workflow()
+        tag = f"v{__version__}"
+        self.assertIn(f"uses: cynkai/git-whatelse@{tag}\n", snippet)
+        annotated = snippet + "          suggestion-annotations: 'true'\n"
+        with demo_repository() as root:
+            path = install_workflow(root)
+            index = root / ".git/index"
+            original = index.read_bytes()
+            for text in (
+                snippet,
+                snippet.removesuffix("\n"),
+                snippet.replace(tag, "v0.1.0").replace("\n", "\r\n"),
+                annotated,
+                annotated.replace(tag, ACTION_SHA.lower()).removesuffix("\n"),
+            ):
+                with self.subTest(text=text):
+                    data = text.encode()
+                    path.write_bytes(data)
+                    before = path.stat().st_mtime_ns
+                    result = git(root, "whatelse", "init-action", "--check")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("PR-only", result.stderr)
+                    self.assertIn("merge queues and manual runs", result.stderr)
+                    self.assertIn("--print", result.stderr)
+                    self.assertNotIn("The rest of the starter matches.", result.stderr)
+                    self.assertNotIn(ACTION_SHA.lower(), result.stderr)
+                    self.assertNotIn("v0.1.0", result.stderr)
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(path.stat().st_mtime_ns, before)
+            self.assertEqual(index.read_bytes(), original)
+
     def test_check_distinguishes_local_edits_without_printing_them(self) -> None:
         with demo_repository() as root:
             destination = install_workflow(root)
@@ -379,6 +421,7 @@ class ActionWorkflowTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             tag = f"v{__version__}".encode()
             older = original.replace(tag, b"v0.1.0")
+            compact = readme_workflow().encode()
             for data in (
                 original[:-1],
                 original.replace(b"\n", b"\r"),
@@ -392,6 +435,13 @@ class ActionWorkflowTests(unittest.TestCase):
                 older + b"# private\n",
                 older + b"          suggestion-annotations: 'true'\n" * 2,
                 older.replace(b"\n", b"\r\n") + b"# private\n" * 10000,
+                compact.replace(b"contents: read", b"contents: write"),
+                compact.replace(b"on: pull_request", b"on: pull_request_target"),
+                compact.replace(tag, b"private"),
+                compact.replace(tag, b"a" * 39),
+                compact + b"# private\n",
+                compact + b"\n",
+                compact + b"          suggestion-annotations: 'true'\n" * 2,
             ):
                 with self.subTest(size=len(data)):
                     destination.write_bytes(data)

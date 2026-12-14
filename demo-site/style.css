@@ -69,7 +69,7 @@ body {
 
 a { color: inherit; text-underline-offset: 0.22em; }
 a:hover { color: var(--green); }
-a:focus-visible, summary:focus-visible, button:focus-visible, textarea:focus-visible, #branch-target:focus-visible,
+a:focus-visible, summary:focus-visible, button:focus-visible, textarea:focus-visible, input[type="text"]:focus-visible,
 .choice:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
@@ -298,9 +298,9 @@ summary:hover { color: var(--green); }
   margin-block-start: calc(var(--u) * 2);
   font-size: var(--small);
 }
-.guide-content { display: grid; gap: calc(var(--u) * 3); }
+.guide-content:not([hidden]) { display: grid; gap: calc(var(--u) * 3); }
 
-.quick-start textarea, #branch-target {
+.quick-start textarea, .quick-start input[type="text"] {
   min-inline-size: 0;
   inline-size: 100%;
   min-block-size: calc(var(--u) * 12);
@@ -315,9 +315,31 @@ summary:hover { color: var(--green); }
   word-break: break-all;
 }
 
-#branch-target { margin-block-start: calc(var(--u) * 2); }
-#branch-target[aria-invalid="true"] { border-color: var(--amber); }
-#target-error { color: var(--amber); }
+.quick-start input[type="text"] { margin-block-start: calc(var(--u) * 2); }
+.quick-start input[aria-invalid="true"] { border-color: var(--amber); }
+#target-error, #editor-error { color: var(--amber); }
+#editor-error:empty { display: none; }
+
+#github-editor {
+  padding: var(--u) calc(var(--u) * 3);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  scroll-margin-top: 1rem;
+}
+#github-editor .guide-content {
+  padding-block: var(--u) calc(var(--u) * 3);
+  font-size: var(--small);
+}
+.editor-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: calc(var(--u) * 3);
+}
+.editor-fields label { min-width: 0; }
+#open-github-editor { padding-inline: 1rem; border-radius: var(--round); text-decoration: none; }
+#open-github-editor[href] { color: var(--action-ink); background: var(--action); }
+#open-github-editor[href]:hover { background: var(--action-hover); }
+#open-github-editor[aria-disabled="true"] { background: var(--inset); color: var(--muted); cursor: not-allowed; }
 
 #existing-ci-step {
   word-break: normal;

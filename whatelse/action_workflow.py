@@ -53,6 +53,25 @@ jobs:
           require-full-history: 'true'
           summary-notice: 'true'
 """
+_PR_ONLY_TEMPLATE: Final = """name: Check companion files
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  review:
+    name: Review companion files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cynkai/git-whatelse@@ACTION_REF@
+        with:
+          require-full-history: 'true'
+          summary-notice: 'true'
+"""
 _WORKFLOW_ANNOTATIONS: Final = "          suggestion-annotations: 'true'\n"
 _STEP_TEMPLATE: Final = """- uses: cynkai/git-whatelse@@ACTION_REF@
   id: whatelse
@@ -121,22 +140,33 @@ def _workflow_path(root: Path, *, create_parents: bool) -> Path:
     return directory / WORKFLOW_PATH.name
 
 
-def _starter_difference(
-    actual: bytes, *, action_sha: ActionSHA | None, suggestion_annotations: bool
-) -> str:
-    """Diagnose known starter settings only when every other byte matches."""
-    prefix, suffix = _WORKFLOW_TEMPLATE.encode().split(b"@ACTION_REF@")
-    body = actual.removesuffix(_WORKFLOW_ANNOTATIONS.encode())
+def _starter_ref(template: str, actual: bytes) -> str | None:
+    """Recognize a version or pin only when every other byte matches the template."""
+    prefix, suffix = template.encode().split(b"@ACTION_REF@")
     match = re.fullmatch(
         re.escape(prefix)
         + rb"(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})"
         + re.escape(suffix),
-        body,
+        actual.removesuffix(_WORKFLOW_ANNOTATIONS.encode()),
     )
-    if match is None:
-        return ""
+    return match[1].decode("ascii") if match else None
 
-    ref = match[1].decode("ascii")
+
+def _starter_difference(
+    actual: bytes, *, action_sha: ActionSHA | None, suggestion_annotations: bool
+) -> str:
+    """Diagnose known starters without quoting the installed workflow."""
+    ref = _starter_ref(_WORKFLOW_TEMPLATE, actual)
+    if ref is None:
+        # The Marketplace copy button omits the README snippet's final newline.
+        copied = actual if actual.endswith(b"\n") else actual + b"\n"
+        if _starter_ref(_PR_ONLY_TEMPLATE, copied) is None:
+            return ""
+        return (
+            "This follows the README's PR-only example. Keep this layout for pull "
+            "requests alone. The full starter also supports merge queues and manual runs. "
+        )
+
     notes = []
     if action_sha and ref != action_sha:
         notes.append(
@@ -151,7 +181,7 @@ def _starter_difference(
             else f"Git Whatelse is pinned to a commit SHA. Expected release tag v{__version__}. "
             "To check the pin, pass --action-sha with a trusted SHA."
         )
-    installed_annotations = body != actual
+    installed_annotations = actual.endswith(_WORKFLOW_ANNOTATIONS.encode())
     if installed_annotations != suggestion_annotations:
         if suggestion_annotations:
             notes.append(
