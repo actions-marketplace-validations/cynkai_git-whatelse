@@ -336,6 +336,16 @@ summary:hover { color: var(--green); }
   gap: calc(var(--u) * 3);
 }
 .editor-fields label { min-width: 0; }
+#pr-lookup .quick-start-actions { gap: calc(var(--u) * 3); }
+#lookup-hint { flex: 1 1 16rem; color: var(--muted); }
+#pr-status:not(:empty) {
+  margin-block-start: calc(var(--u) * 3);
+  padding: calc(var(--u) * 3);
+  border-radius: var(--round);
+  background: var(--inset);
+  overflow-wrap: anywhere;
+}
+#pr-status[data-found] { background: var(--green-wash); color: var(--green); }
 #open-github-editor { padding-inline: 1rem; border-radius: var(--round); text-decoration: none; }
 #open-github-editor[href] { color: var(--action-ink); background: var(--action); }
 #open-github-editor[href]:hover { background: var(--action-hover); }
