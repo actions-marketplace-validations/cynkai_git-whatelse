@@ -236,7 +236,7 @@ def render_review_comparison_markdown(
     lines.extend(
         ["", "#### Baseline", "", *_policy_lines(comparison.baseline_policy, code), ""]
     )
-    lines.extend(suggestion_lines(comparison.baseline.suggestions, url, numbered=True))
+    lines.extend(suggestion_lines(comparison.baseline, url, numbered=True))
     if not comparison.baseline.suggestions:
         lines.append(empty_suggestions_line(comparison.baseline))
     lines.extend(_previous_lines(comparison.baseline, code))
@@ -254,9 +254,7 @@ def render_review_comparison_markdown(
         )
         if _results_differ(candidate.review, comparison.baseline):
             if candidate.review.suggestions:
-                lines.extend(
-                    suggestion_lines(candidate.review.suggestions, url, numbered=True)
-                )
+                lines.extend(suggestion_lines(candidate.review, url, numbered=True))
             else:
                 lines.append(empty_suggestions_line(candidate.review))
         if candidate.review.previous_paths != comparison.baseline.previous_paths:

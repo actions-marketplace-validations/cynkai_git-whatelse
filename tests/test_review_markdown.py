@@ -109,6 +109,56 @@ class ReviewMarkdownTests(unittest.TestCase):
             )
         self.assertIn("1 changed path · 10 eligible historical commits", output)
 
+    def test_file_links_use_the_reviewed_tree_and_escape_git_paths(self) -> None:
+        url = "https://github.com/owner/repo"
+        review = self.review(("b" * 40,))
+        for path, encoded in (
+            ("tests/한 +#?%.py", "tests/%ED%95%9C%20%2B%23%3F%25.py"),
+            ("a](x)<img>&@me\n", "a%5D%28x%29%3Cimg%3E%26%40me%0A"),
+            ("docs/\udcff.md", "docs/%FF.md"),
+        ):
+            with self.subTest(path=path):
+                item = replace(review.suggestions[0], path=path)
+                head = "c" * 64
+                output = render_review_markdown(
+                    replace(review, suggestions=[item], reviewed_head=head),
+                    url + ".git/",
+                )
+                self.assertIn(
+                    f"[{code(path)}]({url}/blob/{head}/{encoded}) "
+                    f"changed with {code(item.trigger)}",
+                    output,
+                )
+                self.assertEqual(output.count("/blob/"), 1)
+                self.assertIn(f"{url}/commit/{item.evidence[0]}", output)
+                self.assertNotIn("<img>", output)
+
+    def test_file_links_require_a_committed_review_and_repository(self) -> None:
+        url = "https://github.com/owner/repo"
+        review = replace(self.review(()), reviewed_head="c" * 40)
+        for candidate, repository in (
+            (review, None),
+            (replace(review, reviewed_head=None), url),
+            (replace(review, scope="branch+staged"), url),
+            (replace(review, scope="worktree"), url),
+            (replace(review, scope="staged"), url),
+        ):
+            with self.subTest(scope=candidate.scope, repository=repository):
+                output = render_review_markdown(candidate, repository)
+                self.assertIn(code(review.suggestions[0].path), output)
+                self.assertNotIn("/blob/", output)
+
+    def test_malformed_relay_paths_stay_plain_code(self) -> None:
+        review = replace(self.review(()), reviewed_head="c" * 40)
+        for path in ("", "/x", "x/../y", "./x", "x//y", "x/", "x\0", "x\ud800"):
+            with self.subTest(path=path):
+                item = replace(review.suggestions[0], path=path)
+                output = render_review_markdown(
+                    replace(review, suggestions=[item]), "https://github.com/owner/repo"
+                )
+                self.assertIn(code(path), output)
+                self.assertNotIn("/blob/", output)
+
     def test_invalid_hashes_fail_for_both_evidence_formats(self) -> None:
         for oid in ("a" * 39, "b" * 41, "C" * 40, "a" * 40 + "\n", "bad)[link]"):
             for url in (None, "https://github.com/owner/repo"):

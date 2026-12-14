@@ -151,6 +151,29 @@ class ReviewComparisonOutputTests(unittest.TestCase):
         with self.assertRaises(MarkdownError):
             render_review_comparison_markdown(comparison)
 
+    def test_both_rankings_link_to_the_reviewed_files(self) -> None:
+        comparison = _comparison()
+        candidate = comparison.candidates[0]
+        head = "c" * 40
+        baseline = replace(comparison.baseline, scope="branch", reviewed_head=head)
+        alternative = replace(candidate.review, scope="branch", reviewed_head=head)
+        comparison = replace(
+            comparison,
+            baseline=baseline,
+            candidates=(replace(candidate, review=alternative),),
+        )
+        url = "https://github.com/owner/repo"
+        output = render_review_comparison_markdown(comparison, url)
+        link = f"[{code('tests/beta.py')}]({url}/blob/{head}/tests/beta.py)"
+        self.assertIn(f"2. {link}", output)
+        self.assertIn(f"1. {link}", output)
+        self.assertEqual(output.count("/blob/"), 4)
+        invalid = replace(candidate, review=replace(alternative, reviewed_head="../x"))
+        with self.assertRaises(MarkdownError):
+            render_review_comparison_markdown(
+                replace(comparison, candidates=(invalid,)), url
+            )
+
     def test_text_quotes_controls_and_lists_ranked_changes(self) -> None:
         comparison = _comparison()
         text = render_review_comparison_text(comparison, policy_source="\x1b[31m")
