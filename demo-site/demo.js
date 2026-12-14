@@ -116,10 +116,20 @@ enableCopy("copy-command", "quick-start-command", "copy-status", {
   copied: "Command copied.",
   selected: "Command selected. Copy it and paste it into your terminal.",
 });
-enableCopy("copy-branch-command", "branch-review-command", "branch-copy-status", {
+const resetBranch = enableCopy("copy-branch-command", "branch-review-command", "branch-copy-status", {
   copied: "PR review command copied.",
   selected: "PR review command selected. Copy it and paste it into your terminal.",
 });
+const includeStaged = document.getElementById("include-staged");
+const branchCommand = document.getElementById("branch-review-command");
+function updateBranchCommand() {
+  branchCommand.value = branchCommand.defaultValue + (includeStaged.checked ? " --include-staged" : "");
+  resetBranch();
+}
+includeStaged.addEventListener("change", updateBranchCommand);
+updateBranchCommand();
+document.getElementById("staged-options").hidden = false;
+
 const resetWorkflow = enableCopy("copy-workflow", "quick-start-workflow", "workflow-copy-status", {
   copied: "Workflow copied. Save it as .github/workflows/companion-files.yml.",
   selected: "Workflow selected. Copy it and save it as .github/workflows/companion-files.yml.",
