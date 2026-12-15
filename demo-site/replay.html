@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Replay 420 open source changes · Git Whatelse</title>
+  <meta name="description" content="See when Git history can predict a hidden test, doc or changelog. Inspect hits and misses across seven projects and replay your own commits locally.">
+  <link rel="canonical" href="https://cynkai.github.io/git-whatelse/replay.html">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./replay.mjs"></script>
+</head>
+<body class="replay">
+  <header class="site-header page">
+    <a class="wordmark" href="./"><span class="prompt-mark" aria-hidden="true">&gt;_</span> git whatelse</a>
+    <a href="./#github-editor">Add to a PR<span aria-hidden="true"> →</span></a>
+  </header>
+  <main class="page">
+    <section class="intro" aria-labelledby="title">
+      <h1 id="title">Can Git predict the missing file?</h1>
+      <p>We hid one file from each of 420 real commits across seven projects. Git Whatelse saw only the remaining paths and the previous 150 commits. <a href="#try-replay">Try your history</a></p>
+    </section>
+    <p id="load" role="status">Loading recorded results…</p>
+    <noscript><style>#load { display: none; }</style><p>Enable JavaScript to browse commits, or read the <a href="https://github.com/cynkai/git-whatelse/blob/v__GIT_WHATELSE_VERSION__/docs/benchmark.md">benchmark and reproduction steps</a>.</p></noscript>
+    <section id="explorer" aria-label="Open source replay" hidden>
+      <div class="replay-controls">
+        <label>Project<select id="project"></select></label>
+        <label>Suggestions<select id="mode">
+          <option value="standard">Default</option>
+          <option value="broader">Broader</option>
+        </select></label>
+        <label>Outcome<select id="filter">
+          <option value="all">All changes</option>
+          <option value="found">Found</option>
+          <option value="missed">Missed</option>
+        </select></label>
+        <div class="pager">
+          <button id="prev" type="button" aria-label="Previous change">←</button>
+          <span id="position" aria-live="polite" aria-atomic="true"></span>
+          <button id="next" type="button" aria-label="Next change">→</button>
+        </div>
+      </div>
+      <div class="workspace">
+        <div class="review-input">
+          <h2 class="panel-title">Visible in the change</h2>
+          <ul id="visible" class="path-list"></ul>
+          <a id="commit"></a>
+          <h2 class="panel-title">Hidden for this replay</h2>
+          <p class="hidden-path" aria-live="polite"><code id="hidden-path"></code></p>
+          <p>The original commit included this file.</p>
+        </div>
+        <div class="review-output">
+          <h2 class="panel-title">Git Whatelse suggestions</h2>
+          <p id="verdict" class="outcome" role="status"></p>
+          <ol id="ranked" class="path-list"></ol>
+          <p id="reason"></p>
+          <p id="earlier"></p>
+          <details id="frequency">
+            <summary>Compare with frequent files</summary>
+            <p id="frequency-verdict"></p>
+            <ol id="frequent" class="path-list"></ol>
+          </details>
+        </div>
+      </div>
+      <section class="sample" aria-labelledby="sample-title">
+        <div>
+          <h2 id="sample-title" class="panel-title">All 60 changes in this project</h2>
+          <p>How often did the hidden file appear in the top three?</p>
+          <p id="volume"></p>
+        </div>
+        <dl id="scores"></dl>
+      </section>
+      <details class="reproduce">
+        <summary>Reproduce this change</summary>
+        <p>Run this in a clone of <a id="repository"></a> with Git Whatelse v__GIT_WHATELSE_VERSION__ installed and the earlier history available. No checkout change is needed.</p>
+        <pre><code id="reproduce"></code></pre>
+        <p>Bookmark the current page to reopen this commit and suggestion mode.</p>
+      </details>
+    </section>
+    <p class="fixture-note">Across all 420 changes, default suggestions recovered 119 hidden files, broader suggestions recovered 204 and frequency alone recovered 105. Broader mode shows more files. Recovering a recorded edit does not tell us whether it was necessary. <a href="https://github.com/cynkai/git-whatelse/blob/v__GIT_WHATELSE_VERSION__/docs/benchmark.md">Method and pinned revisions</a></p>
+    <section id="try-replay" class="quick-start" aria-labelledby="try-title">
+      <h2 class="panel-title" id="try-title">Replay your own history</h2>
+      <p id="replay-hint">Run with <a href="https://docs.astral.sh/uv/">uv</a> inside your repository. This quick check tries up to 30 changes from 300 commits and only suggests files tracked before each change. Your Git history stays local.</p>
+      <label for="replay-command">One-off replay command</label>
+      <textarea id="replay-command" rows="3" readonly spellcheck="false" aria-describedby="replay-hint">uvx --from https://github.com/cynkai/git-whatelse/releases/download/v__GIT_WHATELSE_VERSION__/git_whatelse-__GIT_WHATELSE_VERSION__-py3-none-any.whl git-whatelse replay --no-config --tracked-only --history 300 --trials 30 --examples</textarea>
+      <div class="quick-start-actions">
+        <button type="button" id="copy-replay" hidden>Copy replay command</button>
+        <a href="./#github-editor">Set up a PR review<span aria-hidden="true"> →</span></a>
+      </div>
+      <p class="copy-status" id="copy-status" role="status"></p>
+      <p>Compare the recovery count with the frequency baseline. When available, the command prints one hit and one miss to inspect. Add <code>--broader</code> to try a wider shortlist.</p>
+    </section>
+  </main>
+</body>
+</html>

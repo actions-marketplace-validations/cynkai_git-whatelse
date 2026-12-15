@@ -26,6 +26,46 @@ def textarea_value(html: str, field_id: str) -> str:
 
 
 class DemoSiteTests(unittest.TestCase):
+    def test_replay_guide_runs_the_same_local_check_in_both_languages(self) -> None:
+        with TemporaryDirectory() as temporary:
+            site = Path(temporary) / "site"
+            build_site(site)
+            self.assertIn(
+                "./replay.html", (site / "index.html").read_text(encoding="utf-8")
+            )
+            for asset in ("replay.json", "replay.mjs"):
+                self.assertEqual(
+                    (site / asset).read_bytes(),
+                    (ROOT / "demo-site" / asset).read_bytes(),
+                )
+            page = (site / "replay.html").read_text(encoding="utf-8")
+            self.assertNotIn("__GIT_WHATELSE_VERSION__", page)
+            command = textarea_value(page, "replay-command")
+            for guide in ("README.md", "README.ko.md"):
+                self.assertIn(command, (ROOT / guide).read_text(encoding="utf-8"))
+            args = shlex.split(command)
+            self.assertEqual(
+                args[:4],
+                [
+                    "uvx",
+                    "--from",
+                    (
+                        f"https://github.com/cynkai/git-whatelse/releases/download/v{__version__}/"
+                        f"git_whatelse-{__version__}-py3-none-any.whl"
+                    ),
+                    "git-whatelse",
+                ],
+            )
+            with demo_repository() as repo:
+                result = subprocess.check_output(
+                    [sys.executable, "-I", str(ROOT / "git-whatelse"), *args[4:]],
+                    cwd=repo,
+                    env=demo_environment(),
+                    encoding="utf-8",
+                )
+            self.assertIn("Frequency-only hits", result)
+            self.assertIn("Most recent", result)
+
     def test_build_preserves_the_recommendation_and_both_omission_reasons(self) -> None:
         with TemporaryDirectory() as temporary:
             output = Path(temporary) / "site"
