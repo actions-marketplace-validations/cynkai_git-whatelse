@@ -16,6 +16,15 @@ PROJECT = Path(__file__).resolve().parents[1]
 ACTION_SHA = "ABCDEF0123456789" * 2 + "01234567"
 
 
+def readme_workflow() -> str:
+    readme = (PROJECT / "README.md").read_text(encoding="utf-8")
+    return next(
+        block.split("```", 1)[0]
+        for block in readme.split("```yaml\n")[1:]
+        if block.startswith("name: Check companion files\non: pull_request\n")
+    )
+
+
 def git(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     env = demo_environment()
     env["PATH"] = str(PROJECT) + os.pathsep + env.get("PATH", "")
@@ -295,25 +304,155 @@ class ActionWorkflowTests(unittest.TestCase):
             self.assertEqual((root / ".git/index").read_bytes(), before_index)
             self.assertFalse((root / "src/.github").exists())
 
+    def test_check_explains_only_the_settings_that_differ(self) -> None:
+        tag = f"v{__version__}"
+        old_tag = "v0.1.0"
+        pin = ACTION_SHA.lower()
+        pinned = ("--action-sha", ACTION_SHA)
+        notices = ("--suggestion-annotations",)
+        cases = (
+            (old_tag, False, (), f"release tag differs. Expected {tag}.", ""),
+            (tag, False, pinned, "Expected the SHA from --action-sha.", ""),
+            (
+                pin,
+                False,
+                ("--action-sha", "1" * 40),
+                "different SHA from --action-sha.",
+                "",
+            ),
+            (
+                tag,
+                True,
+                (),
+                "",
+                "File notices are on. Recheck with --suggestion-annotations.",
+            ),
+            (
+                pin,
+                False,
+                (*pinned, *notices),
+                "",
+                "File notices are off. Recheck without --suggestion-annotations.",
+            ),
+            (
+                pin,
+                True,
+                (),
+                f"pinned to a commit SHA. Expected release tag {tag}.",
+                "File notices are on.",
+            ),
+            (
+                old_tag,
+                False,
+                notices,
+                f"release tag differs. Expected {tag}.",
+                "File notices are off.",
+            ),
+        )
+        with demo_repository() as root:
+            path = install_workflow(root)
+            index = root / ".git/index"
+            original = index.read_bytes()
+            for ref, annotated, options, ref_hint, notice_hint in cases:
+                with self.subTest(ref=ref, annotated=annotated, options=options):
+                    text = workflow_text(suggestion_annotations=annotated)
+                    data = text.replace(tag, ref).replace("\n", "\r\n").encode()
+                    path.write_bytes(data)
+                    before = path.stat().st_mtime_ns
+                    result = git(root, "whatelse", "init-action", "--check", *options)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("differs from the generated workflow", result.stderr)
+                    self.assertIn("The rest of the starter matches.", result.stderr)
+                    self.assertIn("--print with the same options", result.stderr)
+                    if ref_hint:
+                        self.assertIn(ref_hint, result.stderr)
+                    else:
+                        self.assertNotIn("Git Whatelse", result.stderr)
+                    if notice_hint:
+                        self.assertIn(notice_hint, result.stderr)
+                    else:
+                        self.assertNotIn("File notices", result.stderr)
+                    self.assertNotIn(old_tag, result.stderr)
+                    self.assertNotIn(pin, result.stderr)
+                    self.assertNotIn("1" * 40, result.stderr)
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(path.stat().st_mtime_ns, before)
+            self.assertEqual(index.read_bytes(), original)
+
+    def test_check_recognizes_the_readme_and_marketplace_pr_only_workflow(self) -> None:
+        snippet = readme_workflow()
+        tag = f"v{__version__}"
+        self.assertIn(f"uses: cynkai/git-whatelse@{tag}\n", snippet)
+        annotated = snippet + "          suggestion-annotations: 'true'\n"
+        with demo_repository() as root:
+            path = install_workflow(root)
+            index = root / ".git/index"
+            original = index.read_bytes()
+            for text in (
+                snippet,
+                snippet.removesuffix("\n"),
+                snippet.replace(tag, "v0.1.0").replace("\n", "\r\n"),
+                annotated,
+                annotated.replace(tag, ACTION_SHA.lower()).removesuffix("\n"),
+            ):
+                with self.subTest(text=text):
+                    data = text.encode()
+                    path.write_bytes(data)
+                    before = path.stat().st_mtime_ns
+                    result = git(root, "whatelse", "init-action", "--check")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("PR-only", result.stderr)
+                    self.assertIn("merge queues and manual runs", result.stderr)
+                    self.assertIn("--print", result.stderr)
+                    self.assertNotIn("The rest of the starter matches.", result.stderr)
+                    self.assertNotIn(ACTION_SHA.lower(), result.stderr)
+                    self.assertNotIn("v0.1.0", result.stderr)
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(path.stat().st_mtime_ns, before)
+            self.assertEqual(index.read_bytes(), original)
+
     def test_check_distinguishes_local_edits_without_printing_them(self) -> None:
         with demo_repository() as root:
             destination = install_workflow(root)
             original = destination.read_bytes()
             result = git(root, "whatelse", "init-action", "--check")
             self.assertEqual(result.returncode, 0, result.stderr)
+            tag = f"v{__version__}".encode()
+            older = original.replace(tag, b"v0.1.0")
+            compact = readme_workflow().encode()
             for data in (
                 original[:-1],
                 original.replace(b"\n", b"\r"),
                 b"private\xff\n",
                 original.replace(b"\n", b"\r\n") + b"# private\n" * 10000,
+                original.replace(tag, b"private"),
+                original.replace(tag, b"v0.1.0-private"),
+                original.replace(tag, b"a" * 39),
+                original.replace(tag, b"\xff"),
+                older.replace(b"contents: read", b"contents: write"),
+                older + b"# private\n",
+                older + b"          suggestion-annotations: 'true'\n" * 2,
+                older.replace(b"\n", b"\r\n") + b"# private\n" * 10000,
+                compact.replace(b"contents: read", b"contents: write"),
+                compact.replace(b"on: pull_request", b"on: pull_request_target"),
+                compact.replace(tag, b"private"),
+                compact.replace(tag, b"a" * 39),
+                compact + b"# private\n",
+                compact + b"\n",
+                compact + b"          suggestion-annotations: 'true'\n" * 2,
             ):
                 with self.subTest(size=len(data)):
                     destination.write_bytes(data)
                     result = git(root, "whatelse", "init-action", "--check")
                     self.assertEqual(result.returncode, 1, result.stderr)
                     self.assertEqual(result.stdout, "")
-                    self.assertIn("--print", result.stderr)
-                    self.assertNotIn("private", result.stderr)
+                    self.assertEqual(
+                        result.stderr,
+                        f"{WORKFLOW_PATH.as_posix()} differs from the generated workflow. "
+                        "Use --print with the same options to compare before editing it.\n",
+                    )
                     self.assertEqual(destination.read_bytes(), data)
 
     def test_check_rejects_a_directory_instead_of_a_workflow(self) -> None:

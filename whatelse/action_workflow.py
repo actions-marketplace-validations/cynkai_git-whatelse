@@ -53,6 +53,26 @@ jobs:
           require-full-history: 'true'
           summary-notice: 'true'
 """
+_PR_ONLY_TEMPLATE: Final = """name: Check companion files
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  review:
+    name: Review companion files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cynkai/git-whatelse@@ACTION_REF@
+        with:
+          require-full-history: 'true'
+          summary-notice: 'true'
+"""
+_WORKFLOW_ANNOTATIONS: Final = "          suggestion-annotations: 'true'\n"
 _STEP_TEMPLATE: Final = """- uses: cynkai/git-whatelse@@ACTION_REF@
   id: whatelse
   if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -89,7 +109,7 @@ def workflow_text(
         "@ACTION_REF@", action_sha or f"v{__version__}"
     )
     if suggestion_annotations:
-        rendered += "          suggestion-annotations: 'true'\n"
+        rendered += _WORKFLOW_ANNOTATIONS
     return rendered
 
 
@@ -120,7 +140,61 @@ def _workflow_path(root: Path, *, create_parents: bool) -> Path:
     return directory / WORKFLOW_PATH.name
 
 
-def _check_workflow(root: Path, expected: bytes) -> int:
+def _starter_ref(template: str, actual: bytes) -> str | None:
+    """Recognize a version or pin only when every other byte matches the template."""
+    prefix, suffix = template.encode().split(b"@ACTION_REF@")
+    match = re.fullmatch(
+        re.escape(prefix)
+        + rb"(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})"
+        + re.escape(suffix),
+        actual.removesuffix(_WORKFLOW_ANNOTATIONS.encode()),
+    )
+    return match[1].decode("ascii") if match else None
+
+
+def _starter_difference(
+    actual: bytes, *, action_sha: ActionSHA | None, suggestion_annotations: bool
+) -> str:
+    """Diagnose known starters without quoting the installed workflow."""
+    ref = _starter_ref(_WORKFLOW_TEMPLATE, actual)
+    if ref is None:
+        # The Marketplace copy button omits the README snippet's final newline.
+        copied = actual if actual.endswith(b"\n") else actual + b"\n"
+        if _starter_ref(_PR_ONLY_TEMPLATE, copied) is None:
+            return ""
+        return (
+            "This follows the README's PR-only example. Keep this layout for pull "
+            "requests alone. The full starter also supports merge queues and manual runs. "
+        )
+
+    notes = []
+    if action_sha and ref != action_sha:
+        notes.append(
+            "Git Whatelse uses a release tag. Expected the SHA from --action-sha."
+            if ref.startswith("v")
+            else "Git Whatelse uses a different SHA from --action-sha."
+        )
+    elif not action_sha and ref != f"v{__version__}":
+        notes.append(
+            f"The Git Whatelse release tag differs. Expected v{__version__}."
+            if ref.startswith("v")
+            else f"Git Whatelse is pinned to a commit SHA. Expected release tag v{__version__}. "
+            "To check the pin, pass --action-sha with a trusted SHA."
+        )
+    installed_annotations = actual.endswith(_WORKFLOW_ANNOTATIONS.encode())
+    if installed_annotations != suggestion_annotations:
+        if suggestion_annotations:
+            notes.append(
+                "File notices are off. Recheck without --suggestion-annotations."
+            )
+        else:
+            notes.append("File notices are on. Recheck with --suggestion-annotations.")
+    return " ".join(notes) + " The rest of the starter matches. "
+
+
+def _check_workflow(
+    root: Path, *, action_sha: ActionSHA | None, suggestion_annotations: bool
+) -> int:
     """Compare the starter without printing any part of the installed workflow."""
     name = WORKFLOW_PATH.as_posix()
     try:
@@ -136,8 +210,11 @@ def _check_workflow(root: Path, expected: bytes) -> int:
         raise WorkflowSetupError(
             destination, "expected a regular file without a symlink"
         )
-    # Bound the read even if the file grows. A CRLF checkout adds one byte per line.
-    maximum = len(expected) + expected.count(b"\n")
+    expected = workflow_text(
+        action_sha=action_sha, suggestion_annotations=suggestion_annotations
+    ).encode("utf-8")
+    # Allow for a full SHA, file notices and CRLF even when checking the default.
+    maximum = 2 * len(expected)
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
     flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(destination, flags), "rb") as stream:
@@ -145,9 +222,18 @@ def _check_workflow(root: Path, expected: bytes) -> int:
         if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(before, opened):
             raise WorkflowSetupError(destination, "file changed while opening it")
         actual = stream.read(maximum + 1)
-    if actual.replace(b"\r\n", b"\n") != expected:
+    normalized = actual.replace(b"\r\n", b"\n")
+    if normalized != expected:
+        detail = ""
+        if len(actual) <= maximum:
+            detail = _starter_difference(
+                normalized,
+                action_sha=action_sha,
+                suggestion_annotations=suggestion_annotations,
+            )
         print(
             f"{name} differs from the generated workflow. "
+            f"{detail}"
             "Use --print with the same options to compare before editing it.",
             file=sys.stderr,
         )
@@ -238,11 +324,11 @@ def run(argv: Sequence[str]) -> int:
     try:
         repo = Repository.discover()
         if args.check:
-            expected = workflow_text(
+            return _check_workflow(
+                repo.root,
                 action_sha=args.action_sha,
                 suggestion_annotations=args.suggestion_annotations,
             )
-            return _check_workflow(repo.root, expected.encode("utf-8"))
         destination = install_workflow(
             repo.root,
             action_sha=args.action_sha,

@@ -1014,6 +1014,56 @@ class CliTests(unittest.TestCase):
         self.assertEqual((score["trials"], score["covered"], score["hits"]), (4, 1, 1))
         self.assertNotIn("details", score)
 
+    def test_replay_examples_use_the_newest_hit_and_miss_from_the_same_sample(self) -> None:
+        with demo_repository() as root:
+            pin = git(root, "rev-parse", "HEAD")
+            args = ("replay", "--revision", pin, "--tracked-only", "--no-config")
+            summary = cli(root, *args)
+            examples = cli(root, *args, "--examples")
+            report = cli(root, *args, "--details", "--diagnose", "--json")
+
+        for result in (summary, examples, report):
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(examples.stdout.startswith(summary.stdout))
+        self.assertNotIn("Hidden-file outcomes", examples.stdout)
+        newest, second, *older = json.loads(report.stdout)["details"]
+        self.assertEqual(newest["hidden_status"], "recommended")
+        self.assertEqual(second["hidden_status"], "below_threshold")
+        self.assertEqual(examples.stdout.count("Most recent "), 2)
+        hit, miss = examples.stdout.split("Most recent miss  ")
+        self.assertIn(f"Most recent hit  {newest['oid']}", hit)
+        self.assertIn(f"Hidden   {newest['hidden']!a}", hit)
+        self.assertIn("Co-change rank 1 | Frequency rank 2", hit)
+        self.assertIn("3/3 earlier commits", hit)
+        self.assertTrue(miss.startswith(second["oid"]))
+        self.assertIn(f"Hidden   {second['hidden']!a}", miss)
+        self.assertIn(f"Visible  {second['visible'][0]!a}", miss)
+        self.assertIn("Below ranking thresholds (min-support)", miss)
+        self.assertIn("2/2 earlier commits", miss)
+        for trial in older:
+            self.assertNotIn(trial["oid"], examples.stdout)
+
+    def test_replay_examples_respect_sample_filters_and_criteria(self) -> None:
+        with demo_repository() as root:
+            args = ("replay", "--examples", "--diagnose", "--trials", "1")
+            hit = cli(root, *args)
+            miss = cli(root, *args, "--skip-trials", "3", "--follow-renames")
+            empty = cli(root, *args, "--hidden-path", "other/**", "--min-trials", "1")
+
+        self.assertEqual(hit.returncode, 0, hit.stderr)
+        self.assertIn("Hidden-file outcomes", hit.stdout)
+        self.assertIn("Most recent hit", hit.stdout)
+        self.assertNotIn("Most recent miss", hit.stdout)
+        self.assertEqual(miss.returncode, 0, miss.stderr)
+        self.assertNotIn("Most recent hit", miss.stdout)
+        self.assertIn("Most recent miss", miss.stdout)
+        self.assertIn("Unseen in eligible history | Frequency missed in top 3", miss.stdout)
+        self.assertNotIn("Changed with", miss.stdout)
+        self.assertEqual(empty.returncode, 1)
+        self.assertIn("no trials selected", empty.stderr)
+        self.assertNotIn("Most recent", empty.stdout)
+        self.assertIn("No examples. Check the history window", empty.stdout)
+
     def test_single_replay_minimum_checks_the_sample_after_skipping(self) -> None:
         with demo_repository() as root:
             args = ("replay", "--skip-trials", "3", "--details", "--json")
@@ -3042,6 +3092,17 @@ class CliTests(unittest.TestCase):
                     "--repository-url Expected an HTTPS",
                 ),
                 (("replay", "--details"), "--details requires"),
+                (("review", "--examples"), "--examples applies to replay mode"),
+                (("replay", "--examples", "--json"), "--examples requires plain text"),
+                (("replay", "--examples", "--markdown"), "--examples requires plain text"),
+                (
+                    ("replay", "--examples", "--compare", "broader"),
+                    "--examples requires a replay without --compare",
+                ),
+                (
+                    ("replay", "--examples", "--compare-policy", "policy"),
+                    "--examples requires a replay without --compare",
+                ),
                 (("review", "--diagnose"), "--diagnose applies"),
                 (("review", "--top-curve", "3"), "--top-curve requires replay"),
                 (("replay", "--top-curve", "0"), "--top-curve requires"),

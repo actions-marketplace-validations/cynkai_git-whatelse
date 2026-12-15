@@ -8,7 +8,12 @@ on:
       - 'examples/companion-files.yml'
       - 'git-whatelse'
       - 'scripts/build_demo_site.py'
+      - 'scripts/replay_examples.py'
+      - 'scripts/pinned_setup.html'
       - 'tests/test_demo_site.py'
+      - 'tests/github-editor.test.mjs'
+      - 'tests/replay.test.mjs'
+      - 'tests/test_replay_examples.py'
       - 'whatelse/**'
   push:
     branches: [main]
@@ -24,12 +29,20 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.10'
+      - name: Test workflow editor links and replay navigation
+        run: node --test tests/github-editor.test.mjs tests/replay.test.mjs
       - name: Build the interactive demo
-        run: python -m scripts.build_demo_site dist/demo-site
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python -m scripts.build_demo_site dist/demo-site --pin-release
+          else
+            python -m scripts.build_demo_site dist/demo-site
+          fi
       - name: Check the release wheel is public
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'cynkai/git-whatelse'
         run: |

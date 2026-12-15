@@ -11,9 +11,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.build_demo_site import ROOT, build_site
+from scripts.build_demo_site import ROOT, build_site, release_commit
 from whatelse import __version__
-from whatelse.demo import demo_environment
+from whatelse.action_workflow import ActionSHA, step_text, workflow_text
+from whatelse.demo import demo_environment, demo_repository
 
 
 def textarea_value(html: str, field_id: str) -> str:
@@ -25,6 +26,46 @@ def textarea_value(html: str, field_id: str) -> str:
 
 
 class DemoSiteTests(unittest.TestCase):
+    def test_replay_guide_runs_the_same_local_check_in_both_languages(self) -> None:
+        with TemporaryDirectory() as temporary:
+            site = Path(temporary) / "site"
+            build_site(site)
+            self.assertIn(
+                "./replay.html", (site / "index.html").read_text(encoding="utf-8")
+            )
+            for asset in ("replay.json", "replay.mjs"):
+                self.assertEqual(
+                    (site / asset).read_bytes(),
+                    (ROOT / "demo-site" / asset).read_bytes(),
+                )
+            page = (site / "replay.html").read_text(encoding="utf-8")
+            self.assertNotIn("__GIT_WHATELSE_VERSION__", page)
+            command = textarea_value(page, "replay-command")
+            for guide in ("README.md", "README.ko.md"):
+                self.assertIn(command, (ROOT / guide).read_text(encoding="utf-8"))
+            args = shlex.split(command)
+            self.assertEqual(
+                args[:4],
+                [
+                    "uvx",
+                    "--from",
+                    (
+                        f"https://github.com/cynkai/git-whatelse/releases/download/v{__version__}/"
+                        f"git_whatelse-{__version__}-py3-none-any.whl"
+                    ),
+                    "git-whatelse",
+                ],
+            )
+            with demo_repository() as repo:
+                result = subprocess.check_output(
+                    [sys.executable, "-I", str(ROOT / "git-whatelse"), *args[4:]],
+                    cwd=repo,
+                    env=demo_environment(),
+                    encoding="utf-8",
+                )
+            self.assertIn("Frequency-only hits", result)
+            self.assertIn("Most recent", result)
+
     def test_build_preserves_the_recommendation_and_both_omission_reasons(self) -> None:
         with TemporaryDirectory() as temporary:
             output = Path(temporary) / "site"
@@ -32,6 +73,7 @@ class DemoSiteTests(unittest.TestCase):
             html = (output / "index.html").read_text(encoding="utf-8")
             preview = (output / "parser-history.png").read_bytes()
             download = (output / "companion-files.yml").read_bytes()
+            editor = (output / "github-editor.mjs").read_bytes()
             data = json.loads((output / "data.json").read_text(encoding="utf-8"))
 
         self.assertIn(
@@ -44,6 +86,10 @@ class DemoSiteTests(unittest.TestCase):
             f"git_whatelse-{__version__}-py3-none-any.whl git-whatelse --base origin/HEAD",
         )
         self.assertIn('<div id="staged-options" hidden>', html)
+        self.assertIn('id="branch-target" type="text" value="origin/HEAD"', html)
+        self.assertIn('id="target-error" role="status"', html)
+        self.assertNotIn("pin-action", html)
+        self.assertNotIn("__GIT_WHATELSE_PINNED_SETUP__", html)
         self.assertIn('id="include-staged" type="checkbox"', html)
         self.assertIn("<noscript><p>Append <code>--include-staged</code>", html)
         self.assertIn(
@@ -73,6 +119,27 @@ class DemoSiteTests(unittest.TestCase):
             '<label for="quick-start-workflow">Complete workflow YAML</label>', html
         )
         self.assertIn('<button id="copy-workflow" type="button" hidden>', html)
+        self.assertEqual(editor, (ROOT / "demo-site/github-editor.mjs").read_bytes())
+        self.assertIn('<script type="module" src="./github-editor.mjs"></script>', html)
+        self.assertIn('<details id="github-editor">', html)
+        self.assertIn('id="editor-fallback"', html)
+        self.assertIn('id="editor-controls" class="guide-content" hidden', html)
+        self.assertIn('id="github-branch" type="text" value="main"', html)
+        self.assertIn('id="github-repo" type="text"', html)
+        self.assertIn('id="pr-lookup" hidden', html)
+        self.assertIn('id="lookup-pr"', html)
+        self.assertIn('id="pr-status" role="status"', html)
+        self.assertIn('id="pr-checks"', html)
+        self.assertIn('id="editor-error" role="status"', html)
+        self.assertIn(
+            'id="open-github-editor" target="_blank" rel="noopener noreferrer" '
+            'aria-disabled="true"', html,
+        )
+        for guide in ("README.md", "README.ko.md"):
+            self.assertIn(
+                "https://cynkai.github.io/git-whatelse/#github-editor",
+                (ROOT / guide).read_text(encoding="utf-8"),
+            )
         self.assertTrue(preview.startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(data["tool_version"], __version__)
         scenarios = data["scenarios"]
@@ -195,6 +262,51 @@ class DemoSiteTests(unittest.TestCase):
             self.assertNotIn(
                 "suggestion-annotations", textarea_value(html, "quick-start-workflow")
             )
+
+    def test_release_pin_requires_the_matching_checkout_and_tag(self) -> None:
+        with demo_repository() as root:
+            def git(*args: str) -> str:
+                return subprocess.check_output(
+                    ["git", *args], cwd=root, env=demo_environment(), text=True
+                ).strip()
+
+            tag = f"v{__version__}"
+            with self.assertRaisesRegex(ValueError, "Fetch"):
+                release_commit(root)
+            git("tag", "-a", tag, "-m", "Annotated release")
+            self.assertEqual(release_commit(root), git("rev-parse", "HEAD"))
+            git("commit", "-qm", "Newer than the tag")
+            with self.assertRaisesRegex(ValueError, "must match"):
+                release_commit(root)
+
+    def test_release_pin_has_matching_downloads_steps_and_fallbacks(self) -> None:
+        sha = ActionSHA("abcdef0123" * 4)
+        with (
+            TemporaryDirectory() as temporary,
+            patch("scripts.build_demo_site.release_commit", return_value=sha) as resolve,
+        ):
+            output = Path(temporary) / "site"
+            build_site(output, pin_release=True)
+            resolve.assert_called_once_with(ROOT)
+            html = (output / "index.html").read_text(encoding="utf-8")
+            self.assertIn(f'value="{sha}"', html)
+            self.assertIn(f"/commit/{sha}", html)
+            self.assertEqual(textarea_value(html, "quick-start-workflow"), workflow_text())
+            for annotated in (False, True):
+                variant = "pinned-annotated" if annotated else "pinned"
+                name = f"companion-files-{variant}.yml"
+                self.assertIn(f'href="./{name}" download="companion-files.yml"', html)
+                expected = workflow_text(action_sha=sha, suggestion_annotations=annotated)
+                self.assertEqual((output / name).read_bytes(), expected.encode())
+                for part, content in (
+                    ("workflow", expected),
+                    ("step", step_text(action_sha=sha, suggestion_annotations=annotated)),
+                ):
+                    template = re.search(
+                        rf'<template id="{variant}-{part}">(.*?)</template>', html, re.DOTALL
+                    )
+                    self.assertIsNotNone(template)
+                    self.assertEqual(unescape(template.group(1)), content)
 
     def test_workflow_text_is_html_safe_and_preserved_verbatim(self) -> None:
         source = (

@@ -1,5 +1,5 @@
 name: Git Whatelse
-description: Review pull requests for missed tests, docs, and changelogs using Git history.
+description: Code review for pull requests. Use Git history to find missing tests, docs and changelog updates you missed.
 author: cynkai
 branding:
   icon: git-pull-request

@@ -48,6 +48,7 @@ class ReplayOptions:
     max_lost_hits: int | None = None
     min_trials: int | None = None
     focus_triggers: bool = False
+    examples: bool = False
 
 
 @dataclass(frozen=True, slots=True)

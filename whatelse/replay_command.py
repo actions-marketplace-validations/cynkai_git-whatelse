@@ -7,12 +7,13 @@ import sys
 from dataclasses import asdict, replace
 
 from . import __version__
-from .analysis import BROADER_RANKING_LABELS, Replay
+from .analysis import BROADER_RANKING_LABELS, Replay, ReplayTrial
 from .policy import Policy, load_comparison_policy
 from .replay_comparison import compare_replays
 from .replay_comparison_markdown import render_replay_comparison_markdown
 from .replay_markdown import render_replay_markdown
 from .replay_policies import (
+    REPLAY_STATUS_LABELS,
     PolicyComparisons,
     ReplayCriteria,
     ReplayOptions,
@@ -38,6 +39,58 @@ def show_replay(result: Replay, top: int) -> None:
     print(
         f"Frequency-only hits in top {top}    {fraction(result.frequency_hits, result.trials)}"
     )
+
+
+def _show_example(trial: ReplayTrial, top: int) -> None:
+    assert trial.hidden_status is not None
+    evidence = trial.hidden_evidence
+    hit = trial.hidden_status == "recommended"
+    outcome = REPLAY_STATUS_LABELS[trial.hidden_status]
+    if evidence and evidence.rank is not None:
+        outcome = f"Co-change rank {evidence.rank}"
+        if evidence.suggestion.broader:
+            outcome += " [broader]"
+        if not hit:
+            outcome += f" (outside top {top})"
+    elif evidence and evidence.failed_primary_thresholds:
+        failed = ", ".join(evidence.failed_primary_thresholds)
+        if evidence.failed_broader_thresholds:
+            broader = ", ".join(evidence.failed_broader_thresholds)
+            failed = f"primary {failed} | broader {broader}"
+        outcome += f" ({failed})"
+    frequency = (
+        f"rank {trial.frequency.index(trial.hidden) + 1}"
+        if trial.hidden in trial.frequency
+        else f"missed in top {top}"
+    )
+    visible = ", ".join(map(ascii, trial.visible[:3]))
+    if len(trial.visible) > 3:
+        visible += f" (+{len(trial.visible) - 3} more)"
+    print(f"\nMost recent {'hit' if hit else 'miss'}  {trial.oid}")
+    print(f"  Visible  {visible}")
+    print(f"  Hidden   {trial.hidden!a}")
+    print(f"  {outcome} | Frequency {frequency}")
+    if evidence:
+        pair = evidence.suggestion
+        print(
+            f"  Changed with {pair.trigger!a} in {pair.together}/{pair.trigger_commits} "
+            f"earlier commits ({pair.confidence:.0%}), {pair.lift:.2f}x baseline."
+        )
+
+
+def _show_examples(result: Replay, top: int) -> None:
+    """Select at most one trial per outcome from the same newest-first sample."""
+    if not result.details:
+        print(
+            "\nNo examples. Check the history window and filters for eligible "
+            "multi-file commits."
+        )
+        return
+    for hit in (True, False):
+        for trial in result.details:
+            if (trial.hidden_status == "recommended") == hit:
+                _show_example(trial, top)
+                break
 
 
 def _show_text_history(tip: str | None, count: int) -> None:
@@ -90,6 +143,7 @@ def print_replay(
             active,
             *(replace(active, broader=item.broader) for item in variants),
         )
+    collect_details = options.details or options.examples
     scores, history_commits = run_replays(
         repo,
         tip,
@@ -100,9 +154,9 @@ def print_replay(
         skip_trials=options.skip_trials,
         focus_patterns=options.focus_patterns,
         hidden_path_patterns=options.hidden_path_patterns,
-        details=options.details or len(profiles) > 1,
-        diagnose=options.diagnose,
-        diagnostic_evidence=options.details,
+        details=collect_details or len(profiles) > 1,
+        diagnose=options.diagnose or options.examples,
+        diagnostic_evidence=collect_details,
         top_curve=options.top_curve,
         variant_policies=variants,
     )
@@ -239,7 +293,7 @@ def print_replay(
                 f"Ran {score.trials} of {options.trials} requested trials from {history_commits} history commits."
             )
         show_replay(score, policy.top)
-        if score.diagnostics is not None:
+        if options.diagnose and score.diagnostics is not None:
             show_diagnostics(score.diagnostics)
         if score.top_curve:
             show_top_curve(score.top_curve, score.trials)
@@ -255,4 +309,6 @@ def print_replay(
             print(
                 f"Hidden paths outside suggestion inclusions  {fraction(score.outside_inclusions_hidden, score.trials)}"
             )
+        if options.examples:
+            _show_examples(score, policy.top)
     return _criteria_exit_code(criteria)

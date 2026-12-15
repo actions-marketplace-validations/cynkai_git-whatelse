@@ -122,12 +122,32 @@ const resetBranch = enableCopy("copy-branch-command", "branch-review-command", "
 });
 const includeStaged = document.getElementById("include-staged");
 const branchCommand = document.getElementById("branch-review-command");
+const branchTarget = document.getElementById("branch-target");
+
+// Restrict the copied argument to a portable subset of ref names. Never
+// interpolate free-form revision expressions or shell syntax.
+function supportedTarget(ref) {
+  return /^[\p{L}\p{N}_][\p{L}\p{N}\p{M}_./-]*$/u.test(ref) &&
+    !ref.includes("..") && !ref.endsWith(".") &&
+    ref.split("/").every(part => part && !part.startsWith(".") && !part.endsWith(".lock"));
+}
+
 function updateBranchCommand() {
-  branchCommand.value = branchCommand.defaultValue + (includeStaged.checked ? " --include-staged" : "");
+  const ref = branchTarget.value;
+  const valid = supportedTarget(ref);
+  branchTarget.setAttribute("aria-invalid", String(!valid));
+  document.getElementById("copy-branch-command").disabled = !valid;
+  setText("target-error", valid ? "" :
+    "Enter a ref like upstream/release. For unusual names, use a full commit SHA.");
+  branchCommand.value = valid
+    ? branchCommand.defaultValue.replace(/origin\/HEAD$/, ref) + (includeStaged.checked ? " --include-staged" : "")
+    : "";
   resetBranch();
 }
+branchTarget.addEventListener("input", updateBranchCommand);
 includeStaged.addEventListener("change", updateBranchCommand);
 updateBranchCommand();
+document.getElementById("target-options").hidden = false;
 document.getElementById("staged-options").hidden = false;
 
 const resetWorkflow = enableCopy("copy-workflow", "quick-start-workflow", "workflow-copy-status", {
@@ -143,31 +163,38 @@ const resetStep = enableCopy("copy-ci-step", "existing-ci-step", "ci-step-copy-s
   selected: "CI step selected. Copy it and paste it after checkout in your workflow.",
 });
 
-function enableAnnotations() {
+function enableWorkflowOptions() {
   const option = document.getElementById("show-annotations");
+  const pin = document.getElementById("pin-action");
   const workflow = document.getElementById("quick-start-workflow");
   const step = document.getElementById("existing-ci-step");
   const install = document.getElementById("install-workflow-command");
   const download = document.querySelector("#use-in-a-pull-request a[download]");
-  const annotatedWorkflow = document.getElementById("annotated-workflow").content.textContent;
-  const annotatedStep = document.getElementById("annotated-step").content.textContent;
 
   function updateSetup() {
-    const enabled = option.checked;
-    workflow.value = enabled ? annotatedWorkflow : workflow.defaultValue;
-    step.value = enabled ? annotatedStep : step.defaultValue;
-    install.value = install.defaultValue + (enabled ? " --suggestion-annotations" : "");
-    download.setAttribute("href", enabled ? "./companion-files-annotated.yml" : "./companion-files.yml");
-    download.download = enabled ? "companion-files.yml" : "";
+    const variant = [pin?.checked && "pinned", option.checked && "annotated"].filter(Boolean).join("-");
+    workflow.value = variant
+      ? document.getElementById(`${variant}-workflow`).content.textContent : workflow.defaultValue;
+    step.value = variant
+      ? document.getElementById(`${variant}-step`).content.textContent : step.defaultValue;
+    install.value = install.defaultValue + (pin?.checked ? ` --action-sha ${pin.value}` : "") +
+      (option.checked ? " --suggestion-annotations" : "");
+    download.setAttribute("href", variant ? `./companion-files-${variant}.yml` : "./companion-files.yml");
+    download.download = variant ? "companion-files.yml" : "";
+    workflow.dispatchEvent(new Event("change"));
     resetWorkflow();
     resetInstall();
     resetStep();
   }
 
   option.addEventListener("change", updateSetup);
+  if (pin) {
+    pin.addEventListener("change", updateSetup);
+    document.getElementById("pin-options").hidden = false;
+  }
   updateSetup();
   document.getElementById("annotation-options").hidden = false;
 }
 
-enableAnnotations();
+enableWorkflowOptions();
 start();

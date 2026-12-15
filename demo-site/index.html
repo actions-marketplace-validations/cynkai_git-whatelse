@@ -18,6 +18,7 @@
   <link rel="canonical" href="https://cynkai.github.io/git-whatelse/">
   <link rel="stylesheet" href="./style.css">
   <script src="./demo.js" defer></script>
+  <script type="module" src="./github-editor.mjs"></script>
 </head>
 <body>
   <header class="site-header page">
@@ -32,6 +33,7 @@
       <h1 id="intro-title">What else should<br class="desktop-break"> change with this diff?</h1>
       <p>Git Whatelse finds companion files by looking at what changed together in earlier commits. Try it on a feature flag parser.</p>
       <div class="intro-actions">
+        <a class="try-link" href="./replay.html">Replay 420 real changes<span aria-hidden="true"> →</span></a>
         <a class="try-link" href="#try-in-your-repo">Try it in your repo<span aria-hidden="true"> ↓</span></a>
         <a class="try-link" href="#use-in-a-pull-request">Use in a pull request<span aria-hidden="true"> ↓</span></a>
       </div>
@@ -99,7 +101,12 @@
       <details id="committed-pr">
         <summary>Review a committed PR branch</summary>
         <div class="guide-content">
-          <p id="branch-command-hint">Check out your PR branch and fetch its target first. <code>origin/HEAD</code> is the default branch recorded locally for origin. If it’s missing or your PR targets a different branch, use the fetched target ref, such as <code>upstream/release</code>.</p>
+          <p id="branch-command-hint">Check out your PR branch and fetch its target. <code>origin/HEAD</code> is the default recorded locally for origin. For a different target, use the fetched target ref, such as <code>upstream/release</code>.</p>
+          <div id="target-options" hidden>
+            <label for="branch-target">PR target ref</label>
+            <input id="branch-target" type="text" value="origin/HEAD" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="branch-command-hint target-error">
+            <p id="target-error" role="status"></p>
+          </div>
           <div id="staged-options" hidden>
             <label class="choice"><input id="include-staged" type="checkbox" autocomplete="off" aria-describedby="staged-hint"><span>Include staged changes</span></label>
           </div>
@@ -117,7 +124,7 @@
 
     <section class="quick-start" id="use-in-a-pull-request" aria-labelledby="pr-start-title">
       <h2 id="pr-start-title" class="panel-title">Check companion files in pull requests</h2>
-      <p id="workflow-hint">For a new workflow, save the YAML as <code>.github/workflows/companion-files.yml</code> on a branch in your repository. Commit it, then open or update its pull request.</p>
+      <p id="workflow-hint">Save <code>.github/workflows/companion-files.yml</code> on your PR branch. Choose your options, then open the GitHub editor or copy the workflow.</p>
       <div id="annotation-options" hidden>
         <label class="choice">
           <input id="show-annotations" type="checkbox" autocomplete="off" aria-describedby="annotation-hint">
@@ -127,6 +134,36 @@
       </div>
       <template id="annotated-workflow">__GIT_WHATELSE_ANNOTATED_WORKFLOW__</template>
       <template id="annotated-step">__GIT_WHATELSE_ANNOTATED_STEP__</template>
+      __GIT_WHATELSE_PINNED_SETUP__
+      <details id="github-editor">
+        <summary>Create the workflow on GitHub</summary>
+        <p id="editor-fallback">The editor shortcut needs JavaScript. Download the workflow below and add it to <code>.github/workflows/</code> on your branch.</p>
+        <div id="editor-controls" class="guide-content" hidden>
+          <p id="github-hint">Paste an open public PR URL to find its source branch. For a private repository or a new PR, enter <code>owner/repo</code> and an existing branch instead.</p>
+          <div class="editor-fields">
+            <label>Repository or public PR URL
+              <input id="github-repo" type="text" placeholder="owner/repo or https://github.com/…" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="github-hint editor-error">
+            </label>
+            <label>Branch
+              <input id="github-branch" type="text" value="main" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="github-hint editor-error">
+            </label>
+          </div>
+          <div id="pr-lookup" hidden>
+            <div class="quick-start-actions">
+              <button id="lookup-pr" type="button" aria-describedby="lookup-hint">Find PR branch</button>
+              <span id="lookup-hint">Only this lookup sends the repository name and PR number to GitHub’s public API. No sign-in needed.</span>
+            </div>
+            <p id="pr-status" role="status"></p>
+          </div>
+          <p id="editor-error" role="status"></p>
+          <div class="quick-start-actions">
+            <a id="open-github-editor" target="_blank" rel="noopener noreferrer" aria-disabled="true">Open GitHub editor<span aria-hidden="true"> ↗</span></a>
+            <span>Nothing is committed automatically.</span>
+          </div>
+          <p>Opening the link sends the repository, branch and selected YAML to GitHub. Review the file and choose a new branch when starting a PR. If the file exists or the editor opens blank, <a href="#quick-start-workflow">view the YAML</a>.</p>
+          <p id="pr-result" hidden>After committing to the source branch, <a id="pr-checks" target="_blank" rel="noopener noreferrer">open PR checks<span aria-hidden="true"> ↗</span></a> and select <strong>Review companion files</strong>.</p>
+        </div>
+      </details>
       <div class="quick-start-actions">
         <button id="copy-workflow" type="button" hidden>Copy workflow</button>
         <a href="./companion-files.yml" download>Download workflow</a>
@@ -156,6 +193,7 @@
         <summary>Add one step to existing CI</summary>
         <div class="guide-content">
           <p id="existing-ci-hint">Enable <code>pull_request</code> in your workflow, or <code>merge_group</code> for a merge queue. Set <code>fetch-depth: 0</code> on <code>actions/checkout</code>. Paste the YAML after checkout under <code>steps</code>, matching the indentation of the other steps.</p>
+          <p>Upgrading? Update the existing step’s <code>uses</code> line and keep your inputs and conditions. Each step ID must be unique in its job.</p>
           <label for="existing-ci-step">Existing CI step YAML</label>
           <textarea id="existing-ci-step" rows="9" readonly spellcheck="false" aria-describedby="existing-ci-hint">__GIT_WHATELSE_STEP__</textarea>
           <div class="quick-start-actions">
