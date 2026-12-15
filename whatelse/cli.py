@@ -666,6 +666,11 @@ def make_parser() -> argparse.ArgumentParser:
         help="include hidden paths and per-commit predictions in replay reports",
     )
     reports.add_argument(
+        "--examples",
+        action="store_true",
+        help="show the most recent hit and miss in a plain-text single-policy replay",
+    )
+    reports.add_argument(
         "--detail-outcome",
         choices=("changed", "gained", "lost", "reranked"),
         help="filter Markdown comparison details by co-change hits or shortlist position",
@@ -766,6 +771,17 @@ def validate_flags(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     is_replay_comparison = args.mode == "replay" and bool(
         args.compare or args.compare_policy
     )
+    if args.examples:
+        if args.mode != "replay":
+            parser.error("--examples applies to replay mode")
+        if is_replay_comparison:
+            parser.error(
+                "--examples requires a replay without --compare or --compare-policy"
+            )
+        if args.json or args.markdown:
+            parser.error(
+                "--examples requires plain text. Use --details --diagnose for JSON or Markdown."
+            )
     if args.max_lost_hits is not None and args.max_lost_hits < 0:
         parser.error("--max-lost-hits requires a nonnegative integer")
     if args.min_trials is not None:
@@ -982,6 +998,7 @@ def _run(
                         compare=args.compare,
                         compare_policies=tuple(args.compare_policy or ()),
                         details=args.details or args.detail_outcome is not None,
+                        examples=args.examples,
                         diagnose=args.diagnose,
                         top_curve=tuple(args.top_curve or ()),
                         as_json=args.json,
