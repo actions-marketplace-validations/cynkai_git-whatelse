@@ -140,6 +140,11 @@ def build_site(output: Path, *, pin_release: bool = False) -> None:
         },
     }
     shutil.copytree(ROOT / "demo-site", output, dirs_exist_ok=True)
+    replay = output / "replay.html"
+    replay.write_text(
+        replay.read_text(encoding="utf-8").replace(VERSION_PLACEHOLDER, __version__),
+        encoding="utf-8",
+    )
     workflow = (ROOT / "examples" / "companion-files.yml").read_text(encoding="utf-8")
     annotated = workflow_text(suggestion_annotations=True)
     index = output / "index.html"

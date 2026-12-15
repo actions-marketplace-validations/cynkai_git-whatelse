@@ -1,5 +1,7 @@
 # How often does broader review recover a hidden file?
 
+[Browse all 420 trials](https://cynkai.github.io/git-whatelse/replay.html) or jump to a [Packaging test](https://cynkai.github.io/git-whatelse/replay.html#b1c439b0f1fb1a8c541a5f0770946983c5d38b8c), a [Requests changelog](https://cynkai.github.io/git-whatelse/replay.html#6e83187b8feb273ed4c6cdab5efd8d54901dfab3) or a [missed test](https://cynkai.github.io/git-whatelse/replay.html#cf2cdf099375f7e208168cd2d8880699aeef0583). Each original commit included the hidden path. These are retrospective tests.
+
 Across seven public Git repositories, the default review recovered **119 of 420** hidden paths in its top three. Broader review recovered **204 of 420**. It showed more candidates, from **274** with the default to **758** with broader review. The historical-frequency baseline recovered **105 of 420** and used all **1,260** slots. Broader review previously ranked its extra candidates by pair confidence, which recovered **186 of 420** with **754** candidates. [Broader ranking](#rank-broader-suggestions-by-similar-commits)
 
 | Repository and pinned revision | Default hits | Frequency hits | Broader hits |
@@ -30,6 +32,8 @@ git -C click whatelse replay --no-config \
 ```
 
 Add `--broader` for the broader results and `--skip-trials 60` for the earlier development sample. The first command reports 9 top-three hits for Click and 13 for the frequency baseline. With `--broader` it reports 21 hits. Each details row identifies the held-out commit and the raw and eligible training counts.
+
+To check the browser data, clone the seven projects above into the same parent directory under their repository names. From the Git Whatelse checkout, run `python3 -m scripts.replay_examples --repos /path/to/clones --check`. It compares the checked-in snapshot with paired CLI results, without fetching or checking out revisions. Omit `--check` to regenerate the data. The deployed page only reads this snapshot.
 
 The source checkout can also print the three methods together. The report records the tool version, resolved history commit, sample, and training window. Add `--development` for the older sample.
 

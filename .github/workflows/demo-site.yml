@@ -8,9 +8,12 @@ on:
       - 'examples/companion-files.yml'
       - 'git-whatelse'
       - 'scripts/build_demo_site.py'
+      - 'scripts/replay_examples.py'
       - 'scripts/pinned_setup.html'
       - 'tests/test_demo_site.py'
       - 'tests/github-editor.test.mjs'
+      - 'tests/replay.test.mjs'
+      - 'tests/test_replay_examples.py'
       - 'whatelse/**'
   push:
     branches: [main]
@@ -31,8 +34,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.10'
-      - name: Test GitHub workflow editor links
-        run: node --test tests/github-editor.test.mjs
+      - name: Test workflow editor links and replay navigation
+        run: node --test tests/github-editor.test.mjs tests/replay.test.mjs
       - name: Build the interactive demo
         run: |
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then

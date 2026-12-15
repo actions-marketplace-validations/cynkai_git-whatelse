@@ -7,6 +7,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from unittest.mock import patch
 
+from whatelse.analysis import Commit
 from whatelse.demo import _git, demo_environment, demo_repository
 from whatelse.policy import Policy
 from whatelse.replay_command import print_replay
@@ -190,6 +191,31 @@ class ReplayCriteriaTests(unittest.TestCase):
 
 
 class ReplaySampleReportingTests(unittest.TestCase):
+    def test_example_quotes_unusual_paths_and_keeps_an_outside_rank_a_miss(self) -> None:
+        hidden = "b\n\x1b[31m"
+        trigger = "c\tpath"
+        # This ID hides the alphabetically first path. The earlier pair with
+        # "a" ties it and wins the only suggestion slot on path order.
+        history = [
+            Commit("c" * 40, frozenset({hidden, trigger, "m", "n", "z"})),
+            *(Commit(oid * 40, frozenset({"a", hidden, trigger})) for oid in "def"),
+            Commit("a" * 40, frozenset({"guide"})),
+        ]
+        with demo_repository() as root, patch.object(
+            Repository, "history", return_value=history
+        ):
+            repo = Repository.discover(root, env=demo_environment())
+            options = replace(_options(), compare=None, trials=1, examples=True)
+            status, report, diagnostic = _render(repo, options, Policy(top=1))
+        self.assertEqual((status, diagnostic), (0, ""))
+        self.assertIn("Most recent miss", report)
+        self.assertIn("Co-change rank 2 (outside top 1)", report)
+        self.assertIn(f"Hidden   {hidden!a}", report)
+        self.assertIn(f"Visible  {trigger!a}, 'm', 'n' (+1 more)", report)
+        self.assertIn(f"Changed with {trigger!a}", report)
+        self.assertNotIn(hidden, report)
+        self.assertNotIn(trigger, report)
+
     def test_active_default_broader_ranking_is_visible_in_single_and_axis_reports(
         self,
     ) -> None:
