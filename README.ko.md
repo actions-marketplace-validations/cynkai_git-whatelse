@@ -2,11 +2,54 @@
 
 테스트, 문서, 변경 기록 중 **이번 수정과 함께 확인할 파일**을 로컬 Git 이력에서 찾습니다.
 
-[**오픈소스 변경 420건 살펴보기**](https://cynkai.github.io/git-whatelse/replay.html) · [내 저장소에서 평가](#동일한-조건으로-추천-평가하기) · [실제 PR 보기](README.md#see-a-pr-review)
+[![Tests](https://github.com/cynkai/git-whatelse/actions/workflows/test.yml/badge.svg)](https://github.com/cynkai/git-whatelse/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/cynkai/git-whatelse)](https://github.com/cynkai/git-whatelse/releases/latest)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen)](https://github.com/pre-commit/pre-commit)
 
-[PyPA Packaging의 커밋](https://github.com/pypa/packaging/commit/b1c439b0f1fb1a8c541a5f0770946983c5d38b8c)에서 테스트 파일을 가리고 `src/packaging/metadata.py`만 보여 주자, Git Whatelse가 `tests/test_metadata.py`를 1순위로 추천했습니다. 앞선 수정 12건 중 8건에서 함께 바뀐 파일입니다. [추천을 놓친 사례](https://cynkai.github.io/git-whatelse/replay.html#cf2cdf099375f7e208168cd2d8880699aeef0583)도 확인할 수 있습니다.
+[![파서가 바뀌었습니다. 또 무엇을 바꿔야 할까요? 파서 수정 5건 중 4건에서 테스트도 함께 바뀌었고 평소 빈도의 2.0배입니다.](docs/parser-history.png)](https://cynkai.github.io/git-whatelse/replay.html)
 
-[**브라우저에서 바로 체험**](https://cynkai.github.io/git-whatelse/) · [내 저장소에서 사용](#내-저장소에서-사용하기) · [PR에 연결](#첫-pr-검토하기) · [Marketplace](https://github.com/marketplace/actions/git-whatelse) · [English](README.md)
+[**10초 데모 체험**](https://cynkai.github.io/git-whatelse/) · [오픈소스 변경 420건 살펴보기](https://cynkai.github.io/git-whatelse/replay.html) · [PR에 연결](#첫-pr-검토하기) · [Marketplace](https://github.com/marketplace/actions/git-whatelse) · [English](README.md)
+
+## 빠른 시작
+
+[uv](https://docs.astral.sh/uv/)가 있다면 한 줄로 `git whatelse` 하위 명령을 설치한 뒤 데모와 작업 트리 검토를 바로 실행할 수 있습니다.
+
+```sh
+uv tool install https://github.com/cynkai/git-whatelse/releases/download/v0.79.0/git_whatelse-0.79.0-py3-none-any.whl
+git whatelse demo          # 임시 저장소에서 파서 예제 실행
+git whatelse --worktree    # 스테이징·워킹 트리 변경과 미추적 파일 검토
+```
+
+Git이 하위 명령을 찾지 못하면 `uv tool update-shell`을 실행하고 터미널을 다시 여세요. `--worktree`는 Git 저장소 안에서 실행하세요.
+
+`uv`가 없다면 릴리스의 단일 실행 파일을 받아 실행합니다. Python 3.10 이상과 Git 2.31 이상만 있으면 됩니다.
+
+```sh
+curl -fLO https://github.com/cynkai/git-whatelse/releases/download/v0.79.0/git-whatelse.pyz
+python3 git-whatelse.pyz demo
+```
+
+설치 없이 한 번만 실행하려면:
+
+```sh
+uvx --from https://github.com/cynkai/git-whatelse/releases/download/v0.79.0/git_whatelse-0.79.0-py3-none-any.whl git-whatelse --worktree
+```
+
+## 무엇을, 왜
+
+로컬 Git 메타데이터만 읽어 어떤 파일이 이전 커밋에서 함께 바뀌었는지 세고, 이번 변경과 함께 확인할 가능성이 높은 파일을 제안합니다. 제안은 참고용이며 오프라인으로 동작합니다. 파일을 수정하지 않고, 일반 검토는 추천이 있든 없든 종료 코드 `0`을 반환합니다.
+
+- **근거와 함께 제시합니다.** [브라우저 데모](https://cynkai.github.io/git-whatelse/)에서 `src/parser.py`만 스테이징하면 테스트는 앞선 파서 수정 5건 중 4건(80%)에서 함께 바뀌었고 평소 빈도의 두 배(2.00×)였으므로 `tests/test_parser.py`를 근거 커밋과 함께 1순위로 보여줍니다.
+- **실제 리뷰 흐름에 맞습니다.** 스테이징·워킹 트리·브랜치 diff 검토, 경로 포함·제외, `explain`으로 추천 이유 확인, 같은 평가 회차에서 정책과 리플레이 옵션 비교, 근거 링크가 있는 Markdown 공유를 지원합니다.
+- **기존 도구와 함께 씁니다.** CLI, [pre-commit 훅](#커밋할-때마다-확인하기), 작업 요약·파일 알림·PR 댓글·병합 대기열을 지원하는 [GitHub Action](#첫-pr-검토하기)으로 사용할 수 있습니다. 런타임 의존성은 없고 로컬 검토에는 API 키가 필요 없습니다.
+
+한계: 추천은 저장소 이력에 의존합니다. 이력이 짧거나 얕은 clone에서는 추천이 없을 수 있습니다. [공개 420회 리플레이](docs/benchmark.md)는 기록된 변경을 얼마나 되찾는지 측정하며, 추천이 리뷰에 유용한지까지 측정하지는 않습니다.
+
+## 실제 변경에서의 근거
+
+[PyPA Packaging의 커밋](https://github.com/pypa/packaging/commit/b1c439b0f1fb1a8c541a5f0770946983c5d38b8c)에서 테스트 파일을 가리고 `src/packaging/metadata.py`만 보여 주자, Git Whatelse가 `tests/test_metadata.py`를 1순위로 추천했습니다. 앞선 수정 12건 중 8건에서 함께 바뀐 파일입니다. [추천을 놓친 사례](https://cynkai.github.io/git-whatelse/replay.html#cf2cdf099375f7e208168cd2d8880699aeef0583)도 확인할 수 있습니다. 공개 저장소 7곳의 420회 평가에서 기본 규칙은 상위 3개 안에 숨긴 경로 119개를, `--broader`는 204개를 되찾았습니다. [방법과 고정 리비전, 재현 명령](docs/benchmark.md)
 
 ## 첫 PR 검토하기
 
@@ -407,3 +450,7 @@ git whatelse replay --compare-policy top-five.json --compare-policy confidence-5
 `--compare-policy`는 저장소 정책과 명령줄 옵션을 적용한 기준 설정에 후보 JSON 파일의 항목만 덮어씁니다. 후보 파일은 명령을 실행한 디렉터리를 기준으로 읽습니다. `--revision`을 지정하면 기준 정책은 해당 커밋에서 가져옵니다. 후보 파일은 `top`, `min-support`, `min-confidence`, `min-lift`, `broader`, `broader-ranking`, `exclude-suggestions`, `include-suggestions`를 바꿀 수 있습니다.
 
 `--compare-policy`를 반복하면 후보마다 같은 기준과 평가 표본으로 비교합니다. 후보가 둘 이상이면 JSON의 `candidates` 배열에 입력 순서대로 적용 설정과 적중 증감을 표시합니다. `--details --json`으로 평가 회차별 추천 목록을 확인할 수 있습니다. [정책 비교 재현과 결과](docs/benchmark.md#compare-a-proposed-ranking-policy)
+
+## 기여와 개발
+
+개발 환경, 테스트 실행 방법, PR 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md)에 정리되어 있습니다. 사용자에게 보이는 변경은 [CHANGELOG.md](CHANGELOG.md)에 기록하고, 보안 문제는 공개 이슈 대신 [SECURITY.md](SECURITY.md)의 절차를 따라 주세요. [이슈 열기](https://github.com/cynkai/git-whatelse/issues) · [런치 킷](docs/launch/LAUNCH_KIT.md) · [MIT 라이선스](LICENSE)

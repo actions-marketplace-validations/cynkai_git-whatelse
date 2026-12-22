@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a wrong suggestion, crash, or documentation mismatch
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Remove secrets, private repository names, and personal paths before posting. Report security issues through SECURITY.md, not a public issue.
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues for the same problem.
+          required: true
+        - label: This report contains no secrets or private repository data.
+          required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the command or Action inputs, expected result, and actual result.
+      placeholder: I ran ... and expected ... but got ...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: A tiny synthetic Git history or exact steps is ideal. Do not paste private code.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Git Whatelse version
+      description: Output of `git whatelse --version`, or the Action tag or SHA.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python version, Git version, and install method (uv, release wheel, standalone .pyz, pre-commit, or GitHub Action).
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Paste JSON, Markdown, or terminal output with paths and tokens redacted.
+      render: text
+    validations:
+      required: false
