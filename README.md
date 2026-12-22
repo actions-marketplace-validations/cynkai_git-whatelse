@@ -1,12 +1,55 @@
 # git whatelse
 
-**Find the tests, docs, and changelogs you may have missed.** Git Whatelse uses local Git history to suggest files to check before you merge.
+**Find the tests, docs, and changelogs you may have missed.** Git Whatelse uses your local Git history to suggest companion files to check before you merge.
 
-[**Explore 420 open source changes**](https://cynkai.github.io/git-whatelse/replay.html) · [Try your own history](#does-it-work-in-your-repository) · [See a PR review](#see-a-pr-review)
+[![Tests](https://github.com/cynkai/git-whatelse/actions/workflows/test.yml/badge.svg)](https://github.com/cynkai/git-whatelse/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/cynkai/git-whatelse)](https://github.com/cynkai/git-whatelse/releases/latest)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen)](https://github.com/pre-commit/pre-commit)
 
-We hid a test from a [PyPA Packaging commit](https://github.com/pypa/packaging/commit/b1c439b0f1fb1a8c541a5f0770946983c5d38b8c). Given only `src/packaging/metadata.py`, Git Whatelse ranked `tests/test_metadata.py` first. The two changed together in 8 of 12 earlier edits. [See a case it missed](https://cynkai.github.io/git-whatelse/replay.html#cf2cdf099375f7e208168cd2d8880699aeef0583).
+[![The parser changed. What else? The test changed in 4 of 5 parser edits, 2.0x its usual frequency.](docs/parser-history.png)](https://cynkai.github.io/git-whatelse/replay.html)
 
-[**Try it in your browser**](https://cynkai.github.io/git-whatelse/) · [Run on your repo](#use-it-on-a-change) · [Add to a pull request](#review-your-first-pull-request) · [Marketplace](https://github.com/marketplace/actions/git-whatelse) · [한국어](README.ko.md)
+[**Try the 10-second demo**](https://cynkai.github.io/git-whatelse/) · [Explore 420 open source changes](https://cynkai.github.io/git-whatelse/replay.html) · [Use in a pull request](#review-your-first-pull-request) · [Marketplace](https://github.com/marketplace/actions/git-whatelse) · [한국어](README.ko.md)
+
+## Quickstart
+
+Install the `git whatelse` subcommand with [uv](https://docs.astral.sh/uv/), then try the demo and review your working tree:
+
+```sh
+uv tool install https://github.com/cynkai/git-whatelse/releases/download/v0.79.0/git_whatelse-0.79.0-py3-none-any.whl
+git whatelse demo          # run the parser example in a temporary repository
+git whatelse --worktree    # review staged, unstaged and untracked changes
+```
+
+If Git cannot find the subcommand, run `uv tool update-shell` and restart your terminal. Run `--worktree` inside a Git repository.
+
+No `uv`? The release also ships a standalone executable that needs only Python 3.10+ and Git 2.31+:
+
+```sh
+curl -fLO https://github.com/cynkai/git-whatelse/releases/download/v0.79.0/git-whatelse.pyz
+python3 git-whatelse.pyz demo
+```
+
+Run once without installing:
+
+```sh
+uvx --from https://github.com/cynkai/git-whatelse/releases/download/v0.79.0/git_whatelse-0.79.0-py3-none-any.whl git-whatelse --worktree
+```
+
+## What it does and why
+
+Git Whatelse reads local Git metadata only. It counts which files changed together in earlier commits, then suggests the files most likely to travel with your change. It is advisory and offline: it never edits files, and a normal review exits with status 0 whether it suggests files or finds none.
+
+- **Evidence, not a guess.** In the [interactive demo](https://cynkai.github.io/git-whatelse/), `src/parser.py` is staged alone. The test changed in 4 of 5 earlier parser edits (80%), twice its usual frequency (2.00× lift), so `tests/test_parser.py` is ranked first with evidence commits.
+- **Built for a real review.** Review staged, working-tree or branch diffs; focus or exclude paths; inspect why a path was or was not suggested with `explain`; compare policy proposals and replay settings on the same trials; share Markdown with linked evidence.
+- **Fits existing workflows.** Use the CLI, a [pre-commit hook](#check-each-commit), or the [GitHub Action](#use-in-a-pull-request) with job summaries, file annotations, PR comments and merge queue support. There are no runtime dependencies and no API key is needed for local review.
+
+Limits: suggestions depend on your repository's history. Young repositories or shallow clones can produce no suggestions, and the [420-trial replay](docs/benchmark.md) measures recovery of recorded edits, not whether a suggestion is useful.
+
+## Proof on real changes
+
+We hid a test from a [PyPA Packaging commit](https://github.com/pypa/packaging/commit/b1c439b0f1fb1a8c541a5f0770946983c5d38b8c). Given only `src/packaging/metadata.py`, Git Whatelse ranked `tests/test_metadata.py` first. The two changed together in 8 of 12 earlier edits. [See a case it missed](https://cynkai.github.io/git-whatelse/replay.html#cf2cdf099375f7e208168cd2d8880699aeef0583). Across seven public repositories, the default rule recovered 119 of 420 hidden paths in its top three, and `--broader` recovered 204. [Method, pinned revisions and reproduction](docs/benchmark.md)
 
 ## Review your first pull request
 
@@ -895,4 +938,4 @@ After publishing the release wheel, run `gh workflow run demo-site.yml --ref mai
 
 Build from a clean checkout to reproduce a release. The test workflow runs on pull requests, pushes to `main`, and version tags. It checks that both builds contain exactly the tracked Python modules from the checkout. On version tags, Linux uploads the tested wheel, standalone executable, and `SHA256SUMS` as `git-whatelse-release`. macOS and Windows download that same bundle, verify its checksums and version, and test the offline wheel install and standalone command. Download the artifact from the successful tag run before publishing. [GitHub CLI artifact download](https://cli.github.com/manual/gh_run_download)
 
-The test suite uses real disposable Git repositories and the Python standard library. Contributions are welcome, especially small histories that reproduce a surprising recommendation. [Open an issue](https://github.com/cynkai/git-whatelse/issues) · [MIT license](LICENSE)
+The test suite uses real disposable Git repositories and the Python standard library. Contributions are welcome, especially small histories that reproduce a surprising recommendation. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, check [CHANGELOG.md](CHANGELOG.md) for user-visible changes, and follow [SECURITY.md](SECURITY.md) for private reports. [Open an issue](https://github.com/cynkai/git-whatelse/issues) · [Launch kit](docs/launch/LAUNCH_KIT.md) · [MIT license](LICENSE)
